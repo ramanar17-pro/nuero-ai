@@ -1,0 +1,9 @@
+.env
+voiceprint.npy
+passkey.json
+nuero.log*
+assets/models/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
