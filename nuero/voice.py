@@ -66,5 +66,19 @@ class Speaker:
             except OSError:
                 pass
 
+    def warm_up(self) -> None:
+        """Make one throwaway clip so the first real reply starts ~1 s sooner."""
+        fd, path = tempfile.mkstemp(suffix=".mp3")
+        os.close(fd)
+        try:
+            self._synth("Ready.", self._voice, path)
+        except Exception:
+            log.info("Voice warm-up failed", exc_info=True)
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
     def say_offline(self, text: str) -> None:
         self._fallback(text)

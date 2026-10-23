@@ -34,12 +34,21 @@ class WhisperTranscriber:
     def __call__(self, raw: bytes) -> str:
         if not raw:
             return ""
+        audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        segments, _ = self._get_model().transcribe(audio, language="en", beam_size=1, vad_filter=True)
+        return " ".join(s.text.strip() for s in segments).strip()
+
+    def warm_up(self) -> None:
+        """Load and really run the model once, so the first command isn't ~3 s slower."""
+        noise = np.random.default_rng(0).normal(0, 0.01, SAMPLE_RATE).astype(np.float32)
+        # VAD would drop this audio before the model runs, so it is off here.
+        list(self._get_model().transcribe(noise, language="en", beam_size=1, vad_filter=False)[0])
+
+    def _get_model(self):
         with self._lock:
             if self._model is None:
                 self._model = self._model_factory()
-        audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-        segments, _ = self._model.transcribe(audio, language="en", beam_size=1, vad_filter=True)
-        return " ".join(s.text.strip() for s in segments).strip()
+            return self._model
 
 
 class Ears:
@@ -68,3 +77,6 @@ class Ears:
 
     def transcribe(self, raw: bytes) -> str:
         return self._transcriber(raw)
+
+    def warm_up(self) -> None:
+        self._transcriber.warm_up()

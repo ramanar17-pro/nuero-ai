@@ -89,6 +89,20 @@ def test_embedding_error_fails(files):
     assert not make_lock(files, embed=boom).is_owner(b"")
 
 
+def test_warm_up_runs_the_embedder_once(files):
+    calls = []
+    lock = make_lock(files, embed=lambda audio: calls.append(len(audio)) or np.array([1.0, 0.0]))
+    lock.warm_up()
+    assert len(calls) == 1 and calls[0] > 0
+
+
+def test_warm_up_ignores_errors(files):
+    def boom(audio):
+        raise ValueError("no speech")
+
+    make_lock(files, embed=boom).warm_up()  # must not raise
+
+
 def test_success_resets_wrong_count(files):
     lock = make_lock(files)
     assert lock.try_passkey("nope") == "wrong"

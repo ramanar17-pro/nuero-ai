@@ -12,6 +12,7 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
+SAMPLE_RATE = 16000
 MAX_WRONG = 3
 LOCK_SECONDS = 300
 _DIGIT_WORDS = {
@@ -77,6 +78,16 @@ class VoiceLock:
 
     def is_locked(self) -> bool:
         return self._clock() < self._locked_until
+
+    def warm_up(self) -> None:
+        """Run the voice model once so the first check isn't ~4 s slower."""
+        t = np.arange(int(SAMPLE_RATE * 1.5)) / SAMPLE_RATE
+        voiced = np.sin(2 * np.pi * 180 * t) * (1 + np.sin(2 * np.pi * 3 * t)) * 8000
+        noise = np.random.default_rng(0).normal(0, 2000, t.size)
+        try:
+            self._embed((voiced + noise).astype(np.int16).tobytes())
+        except Exception:
+            log.info("Voice check warm-up failed", exc_info=True)
 
     def is_owner(self, audio: bytes) -> bool:
         if not self.has_voiceprint():

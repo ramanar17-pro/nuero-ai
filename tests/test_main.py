@@ -16,6 +16,20 @@ def test_installer_command_falls_back_to_current_python(tmp_path):
     assert command[0] == str(tmp_path / "pythonw.exe")
 
 
+def test_warm_up_warms_every_slow_part():
+    calls = []
+
+    class Part:
+        def __init__(self, name):
+            self.name = name
+
+        def warm_up(self):
+            calls.append(self.name)
+
+    main.warm_up(Part("ears"), Part("lock"), Part("speaker"))
+    assert calls == ["ears", "lock", "speaker"]
+
+
 def test_only_one_nuero_can_run(tmp_path):
     lock_path = tmp_path / "nuero.lock"
     first = main.acquire_single_instance(lock_path)

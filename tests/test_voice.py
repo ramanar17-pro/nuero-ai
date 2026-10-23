@@ -52,6 +52,19 @@ def test_empty_text_says_nothing():
     assert events == []
 
 
+def test_warm_up_synthesizes_without_playing():
+    events = []
+    make_speaker(events).warm_up()
+    assert [e[0] for e in events] == ["synth"]
+
+
+def test_warm_up_ignores_errors():
+    def broken(text, voice, path):
+        raise OSError("no internet")
+
+    make_speaker([], synth=broken).warm_up()  # must not raise
+
+
 def test_say_offline_uses_fallback():
     events = []
     make_speaker(events).say_offline("I'm offline right now.")

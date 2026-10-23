@@ -117,6 +117,15 @@ def test_whisper_transcriber_loads_model_once():
     assert loads == [1]
 
 
+def test_whisper_warm_up_really_runs_the_model():
+    # Silence is dropped by the VAD filter before the model runs, so warm-up must skip VAD.
+    model = FakeWhisperModel()
+    WhisperTranscriber(model_factory=lambda: model).warm_up()
+    audio, options = model.calls[0]
+    assert len(audio) >= 16000
+    assert options["vad_filter"] is False
+
+
 def test_whisper_transcriber_empty_audio():
     transcriber = WhisperTranscriber(model_factory=FakeWhisperModel)
     assert transcriber(b"") == ""

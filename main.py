@@ -4,6 +4,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -60,6 +61,15 @@ def open_installer(flag: str) -> None:
     subprocess.Popen(installer_command(flag), cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
+def warm_up(ears, lock, speaker) -> None:
+    """Load Whisper, the voice check and the voice service at startup, not on the first command (~8 s)."""
+    start = time.monotonic()
+    ears.warm_up()
+    lock.warm_up()
+    speaker.warm_up()
+    logging.getLogger("nuero").info("Warm-up done in %.1fs", time.monotonic() - start)
+
+
 def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
     from nuero.actions.writing import capture_foreground
     from nuero.brain import Brain
@@ -69,14 +79,14 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
     from nuero.wake import WakeListener
 
     ears = Ears(settings.listen_start_timeout_s, settings.listen_max_s)
-    # Load Whisper now so the first command isn't slow.
-    threading.Thread(target=ears.transcribe, args=(b"\x00\x00" * 1600,), daemon=True).start()
+    speaker = Speaker(settings.voice)
+    threading.Thread(target=warm_up, args=(ears, lock, speaker), daemon=True).start()
     return Pipeline(
         wake=WakeListener(VOSK_DIR),
         ears=ears,
         lock=lock,
         brain=Brain.from_key(api_key, settings.gemini_model),
-        speaker=Speaker(settings.voice),
+        speaker=speaker,
         emit=bridge.state.emit,
         notify=bridge.notice.emit,
         capture_window=capture_foreground,
