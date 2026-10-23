@@ -264,6 +264,31 @@ def test_owner_is_addressed_as_sir_and_by_name():
 EMAIL = {"to": "mani@example.com", "subject": "Hello", "body": "I have finished the work."}
 
 
+def test_questions_never_open_a_search_tab():
+    # Real log: "who first stepped on the moon?" opened a Google tab instead of just answering.
+    turns = [[resp(heard="Who first stepped on the moon?"),
+              resp(calls=[call("google_search", query="who first stepped on moon")]),
+              resp(turn_complete=True)]]
+    r = converse(turns)
+    assert r.ran == []
+    assert "out loud" in tool_result(r, 0)
+
+
+def test_search_still_works_when_asked_for():
+    turns = [[resp(heard="Search Google for cheap football boots."),
+              resp(calls=[call("google_search", query="cheap football boots")]),
+              resp(turn_complete=True)]]
+    r = converse(turns)
+    assert r.ran == [("google_search", {"query": "cheap football boots"})]
+
+
+def test_weather_is_looked_up_silently():
+    turns = [[resp(heard="Will it rain tomorrow?"), resp(calls=[call("get_weather", place="")]),
+              resp(turn_complete=True)]]
+    r = converse(turns, actions={"get_weather": "Weather for Trichy..."})
+    assert r.ran == [("get_weather", {"place": ""})]
+
+
 def test_email_tools_are_prepare_then_send():
     names = {d["name"] for d in LIVE_DECLARATIONS}
     assert {"prepare_email", "send_prepared_email"} <= names

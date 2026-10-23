@@ -35,6 +35,15 @@ def test_close_file_explorer_never_touches_the_desktop():
     assert close("file explorer")[1] == [4]
 
 
+def test_closing_a_browser_closes_whichever_one_is_open():
+    # Real log: the search tabs were in Edge, but Live kept asking to close "Google Chrome".
+    windows = [win(9, "Weather - Microsoft Edge", "msedge"), win(1, "notes.txt - Notepad", "notepad")]
+    for spoken in ("Google Chrome", "browser", "the browser window"):
+        closed = []
+        closing.close_app(spoken, windows=lambda: windows, post_close=closed.append)
+        assert closed == [9], spoken
+
+
 def test_close_unknown_app():
     reply, closed = close("photoshop")
     assert closed == []

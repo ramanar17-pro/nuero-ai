@@ -63,6 +63,10 @@ def _post_close(hwnd: int) -> None:
     win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
 
 
+def _means_browser(spoken: str, target: str) -> bool:
+    return target in BROWSERS or "browser" in spoken or "edge" in spoken
+
+
 def close_app(name: str, windows=open_windows, post_close=_post_close) -> str:
     spoken = " ".join(name.lower().split())
     target = ALIASES.get(spoken, spoken).replace(" ", "")
@@ -70,6 +74,9 @@ def close_app(name: str, windows=open_windows, post_close=_post_close) -> str:
     matches = [w for w in candidates if w.exe == target] or [
         w for w in candidates if spoken in w.title.lower()
     ]
+    if not matches and _means_browser(spoken, target):
+        # "Close Chrome" while the tabs are actually in Edge (or the other way round): close the open browser.
+        matches = [w for w in candidates if w.exe in BROWSERS]
     if not matches:
         return f"I couldn't find an open app called {name}."
     for w in matches:

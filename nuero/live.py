@@ -6,6 +6,7 @@ which is how real assistants feel fast. Nuero's actions are offered to it as too
 import asyncio
 import contextlib
 import logging
+import re
 import time
 
 import numpy as np
@@ -28,6 +29,9 @@ LIVE_PROMPT = (
     "The owner wakes you by saying 'Hey Nuero'; that phrase is not a request. "
     "Call a tool whenever a request matches one. For open_app, use the app's full official name. "
     "Reply in one or two short spoken sentences, in English. "
+    "Answer questions yourself, out loud. Never open a browser tab to answer a question: only use "
+    "google_search or open_website when the owner explicitly asks to search or open a site. "
+    "For weather, call get_weather and say the answer. "
     "Before calling shutdown_now, ask the owner to confirm and only call it after they say yes. "
     "To send an email (never use write_text for it): collect who, the subject (may be empty) and the "
     "message, call prepare_email, read it back and ask 'Shall I send it?', then wait for the answer. "
@@ -73,6 +77,12 @@ PASSKEY_RULES = (
     "they said, and only help after it says correct."
 )
 ASK_FOR_PASSKEY = "(Nuero system: this voice was not recognised. Ask for the passkey now.)"
+# Opening a tab is only allowed when the owner asked for it (real log: questions opened Google tabs).
+_ASKED_TO_BROWSE = {
+    "google_search": re.compile(r"\b(search|google|look (it )?up)\b", re.I),
+    "open_website": re.compile(r"\b(open|go to|show|visit|website|site)\b", re.I),
+}
+NO_TAB = "Not opened: the owner asked a question, not for a browser tab. Answer it out loud yourself."
 SPEECH_RMS = 500  # a 100 ms chunk louder than this counts as speech
 MIN_CHECK_SECONDS = 2.0  # shorter phrases ("yes", "okay") are too short to judge a voice
 MAX_UTTERANCE_BYTES = 16000 * 2 * 15
@@ -314,6 +324,9 @@ class LiveConversation:
                           "and wait for the answer.")
             elif fc.name == SEND_PREPARED_EMAIL["name"]:
                 result = await self._send_prepared_email()
+            elif fc.name in _ASKED_TO_BROWSE and not _ASKED_TO_BROWSE[fc.name].search(self._heard):
+                log.info("Blocked %s: the owner didn't ask for a tab", fc.name)
+                result = NO_TAB
             else:
                 log.info("Live action: %s %s", fc.name, args)
                 result = await asyncio.to_thread(self._run_action, fc.name, args)

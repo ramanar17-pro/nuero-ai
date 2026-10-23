@@ -18,6 +18,10 @@ def test_owner_name_default():
     assert Settings().owner_name == "Ramanar"
 
 
+def test_home_city_default():
+    assert Settings().home_city == "Trichy"
+
+
 def test_settings_file_overrides_and_ignores_unknown(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(

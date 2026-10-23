@@ -21,6 +21,7 @@ class Settings:
     live_voice: str | None = "Charon"  # owner's choice of 4 male Live voices; None would let it vary
     conversation_idle_s: float = 60  # close the live talk after this much quiet
     owner_name: str = "Ramanar"  # Nuero calls the owner "sir" or "Mr <owner_name>"
+    home_city: str = "Trichy"  # weather when no place is named
 
 
 def load_settings(path: Path = ROOT / "settings.json") -> Settings:

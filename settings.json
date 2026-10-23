@@ -9,5 +9,6 @@
   "live_model": "gemini-3.1-flash-live-preview",
   "live_voice": "Charon",
   "conversation_idle_s": 60,
-  "owner_name": "Ramanar"
+  "owner_name": "Ramanar",
+  "home_city": "Trichy"
 }

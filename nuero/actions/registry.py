@@ -3,7 +3,8 @@ import logging
 from dataclasses import dataclass
 from typing import Callable
 
-from nuero.actions import apps, closing, files, gmail, system, web, writing
+from nuero.actions import apps, closing, files, gmail, system, weather, web, writing
+from nuero.config import load_settings
 from nuero.errors import MicrophoneError, OfflineError
 
 log = logging.getLogger(__name__)
@@ -47,6 +48,14 @@ DECLARATIONS = [
             "type": "OBJECT",
             "properties": {"name": _string("Website name as it appears in the tab, e.g. 'YouTube', 'Gmail'.")},
             "required": ["name"],
+        },
+    },
+    {
+        "name": "get_weather",
+        "description": "Get current weather and the 7-day forecast silently (no browser), to answer out loud.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"place": _string("City or town; empty for the owner's home city.")},
         },
     },
     {
@@ -145,6 +154,7 @@ HANDLERS: dict[str, Callable[[dict, ActionContext], str]] = {
     "open_app": lambda a, ctx: apps.open_app(a["name"]),
     "close_app": lambda a, ctx: closing.close_app(a["name"]),
     "close_website": lambda a, ctx: closing.close_website(a["name"]),
+    "get_weather": lambda a, ctx: weather.get_weather(a.get("place", ""), home=load_settings().home_city),
     "google_search": lambda a, ctx: web.google_search(a["query"]),
     "open_website": lambda a, ctx: web.open_website(a["url"]),
     "play_youtube": lambda a, ctx: web.play_youtube(a["query"]),
