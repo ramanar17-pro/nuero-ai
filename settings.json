@@ -8,5 +8,6 @@
   "listen_max_s": 15,
   "live_model": "gemini-3.1-flash-live-preview",
   "live_voice": "Charon",
-  "conversation_idle_s": 60
+  "conversation_idle_s": 60,
+  "owner_name": "Ramanar"
 }

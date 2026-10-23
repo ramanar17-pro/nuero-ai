@@ -76,7 +76,7 @@ BLOCKED = "Not allowed yet: the passkey has not been verified. Ask for the passk
 
 class LiveConversation:
     def __init__(self, client, model, mic_factory, player, run_action, emit,
-                 idle_seconds=60, clock=time.monotonic, voice=None):
+                 idle_seconds=60, clock=time.monotonic, voice=None, owner_name=None):
         self._client = client
         self._model = model
         self._mic_factory = mic_factory
@@ -86,6 +86,7 @@ class LiveConversation:
         self._idle_seconds = idle_seconds
         self._clock = clock
         self._voice = voice
+        self._owner_name = owner_name
 
     def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None) -> str:
         """Talk until "turn off" or `idle_seconds` of quiet.
@@ -114,6 +115,9 @@ class LiveConversation:
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self._voice)))
         declarations = LIVE_DECLARATIONS if self._verify is None else LIVE_DECLARATIONS + [VERIFY_PASSKEY]
         prompt = LIVE_PROMPT
+        if self._owner_name:
+            prompt += (f" Address the owner as 'sir' most of the time, and sometimes as "
+                       f"'Mr {self._owner_name}'. Mix them naturally.")
         if self._verify is not None:
             prompt += PASSKEY_RULES
         if not self.verified:

@@ -14,6 +14,10 @@ def test_every_voice_is_male_by_default():
     assert settings.voice == "en-US-ChristopherNeural"
 
 
+def test_owner_name_default():
+    assert Settings().owner_name == "Ramanar"
+
+
 def test_settings_file_overrides_and_ignores_unknown(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(

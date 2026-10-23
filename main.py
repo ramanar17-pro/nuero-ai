@@ -81,7 +81,7 @@ def make_live_factory(settings, client, player, emit):
         return LiveConversation(
             client=client, model=settings.live_model, mic_factory=Microphone, player=player,
             run_action=run_action, emit=emit, idle_seconds=settings.conversation_idle_s,
-            voice=settings.live_voice,
+            voice=settings.live_voice, owner_name=settings.owner_name,
         )
 
     return factory

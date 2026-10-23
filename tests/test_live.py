@@ -126,7 +126,7 @@ def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
 
     convo = LiveConversation(
         client=client, model="live-test", mic_factory=make_mic, player=player,
-        run_action=run_action, emit=states.append, idle_seconds=idle, clock=clock,
+        run_action=run_action, emit=states.append, idle_seconds=idle, clock=clock, owner_name="Ramanar",
     )
     outcome = convo.run(b"WAKE", verify=verify, start_verified=start_verified, speaker_check=speaker_check)
     return SimpleNamespace(outcome=outcome, session=session, client=client, player=player,
@@ -241,6 +241,12 @@ def test_lockout_ends_the_conversation():
     r = converse(turns, verify=lambda phrase: "locked", idle=1000)
     assert r.outcome == "locked"
     assert not r.verified
+
+
+def test_owner_is_addressed_as_sir_and_by_name():
+    r = converse([])
+    prompt = r.client.configs[0].system_instruction
+    assert "'sir'" in prompt and "'Mr Ramanar'" in prompt
 
 
 def test_live_reads_the_email_back_before_sending():
