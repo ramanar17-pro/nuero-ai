@@ -183,6 +183,12 @@ def test_lockout_ends_the_conversation():
     assert not r.verified
 
 
+def test_live_reads_the_email_back_before_sending():
+    from nuero.live import LIVE_PROMPT
+
+    assert "send_email" in LIVE_PROMPT and "Shall I send it?" in LIVE_PROMPT
+
+
 def test_tools_offered_to_live():
     names = {d["name"] for d in LIVE_DECLARATIONS}
     assert {"open_app", "open_folder", "play_youtube", "write_text", "turn_off", "shutdown_now"} <= names

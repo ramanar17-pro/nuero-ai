@@ -27,6 +27,8 @@ LIVE_PROMPT = (
     "Call a tool whenever a request matches one. For open_app, use the app's full official name. "
     "Reply in one or two short spoken sentences, in English. "
     "Before calling shutdown_now, ask the owner to confirm and only call it after they say yes. "
+    "To send an email, use send_email (never write_text): collect who, the subject (may be empty) and "
+    "the message, then read them back and ask 'Shall I send it?'. Only call send_email after they say yes. "
     "When the owner says 'turn off' on its own, call turn_off."
 )
 

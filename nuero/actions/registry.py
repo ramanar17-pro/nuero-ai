@@ -3,7 +3,7 @@ import logging
 from dataclasses import dataclass
 from typing import Callable
 
-from nuero.actions import apps, files, system, web, writing
+from nuero.actions import apps, files, gmail, system, web, writing
 from nuero.errors import MicrophoneError, OfflineError
 
 log = logging.getLogger(__name__)
@@ -86,6 +86,19 @@ DECLARATIONS = [
         },
     },
     {
+        "name": "send_email",
+        "description": "Send an email with Gmail. Only call after reading it back and the owner said yes.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "to": _string("The recipient's name as the owner said it (e.g. 'Manikandan ST'), or an email address."),
+                "subject": _string("The subject; empty if the owner wants none."),
+                "body": _string("The message, as the owner asked for it."),
+            },
+            "required": ["to", "body"],
+        },
+    },
+    {
         "name": "open_folder",
         "description": "Open a standard folder in File Explorer.",
         "parameters": {
@@ -119,6 +132,7 @@ HANDLERS: dict[str, Callable[[dict, ActionContext], str]] = {
     "set_brightness": lambda a, ctx: system.set_brightness(a.get("level"), a.get("change")),
     "shutdown": lambda a, ctx: system.shutdown(ctx.say, ctx.listen),
     "write_text": lambda a, ctx: writing.write_text(a["text"], ctx.target_window),
+    "send_email": lambda a, ctx: gmail.send_email(a["to"], a.get("subject", ""), a.get("body", "")),
     "open_folder": lambda a, ctx: files.open_folder(a["name"]),
     "find_file": lambda a, ctx: files.find_file(a["name"]),
     "answer_question": lambda a, ctx: ctx.answer(a["question"]),
