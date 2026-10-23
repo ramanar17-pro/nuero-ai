@@ -1,4 +1,6 @@
 """Start Nuero. Use `pythonw main.py` to run without a console window."""
+import asyncio
+import hashlib
 import logging
 import signal
 import subprocess
@@ -16,6 +18,7 @@ from nuero.config import ROOT, load_api_key, load_settings
 LOGO = ROOT / "assets" / "nuero_logo.png"
 VOSK_DIR = ROOT / "assets" / "models" / "vosk-small"
 LOCK_FILE = ROOT / "nuero.lock"
+VOICE_CACHE = ROOT / "assets" / "voice_cache"
 SETUP_NEEDED = "Nuero isn't set up yet — run install.py"
 
 
@@ -70,18 +73,50 @@ def warm_up(ears, lock, speaker) -> None:
     logging.getLogger("nuero").info("Warm-up done in %.1fs", time.monotonic() - start)
 
 
-def make_live_factory(settings, client, player, emit):
+def intruder_sentence(settings) -> str:
+    return f"Oops, this is not {settings.owner_name}."
+
+
+def load_or_record(path: Path, record) -> bytes | None:
+    """A clip in Nuero's own voice: recorded from Live once, then loaded from disk."""
+    if path.exists():
+        return path.read_bytes()
+    try:
+        audio = record()
+    except Exception:
+        logging.getLogger("nuero").warning("Couldn't record %s", path.name, exc_info=True)
+        return None
+    if audio:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(audio)
+    return audio or None
+
+
+def prepare_clips(settings, client, clips: dict) -> None:
+    from nuero.live import record_sentence
+
+    text = intruder_sentence(settings)
+    key = hashlib.sha1(f"{settings.live_voice}|{text}".encode()).hexdigest()[:10]
+    clips["intruder"] = load_or_record(
+        VOICE_CACHE / f"intruder_{key}.pcm",
+        lambda: asyncio.run(record_sentence(client, settings.live_model, settings.live_voice, text)),
+    )
+
+
+def make_live_factory(settings, client, player, emit, clips=None):
     """Returns run_action -> LiveConversation, or None when no live model is configured."""
     if not settings.live_model:
         return None
     from nuero.audio_io import Microphone
     from nuero.live import LiveConversation
 
+    clips = {} if clips is None else clips
+
     def factory(run_action):
         return LiveConversation(
             client=client, model=settings.live_model, mic_factory=Microphone, player=player,
             run_action=run_action, emit=emit, idle_seconds=settings.conversation_idle_s,
-            voice=settings.live_voice, owner_name=settings.owner_name,
+            voice=settings.live_voice, owner_name=settings.owner_name, intruder_audio=clips.get("intruder"),
         )
 
     return factory
@@ -102,7 +137,10 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
     speaker = Speaker(settings.voice)
     threading.Thread(target=warm_up, args=(ears, lock, speaker), daemon=True).start()
     client = genai.Client(api_key=api_key)
-    live_factory = make_live_factory(settings, client, AudioPlayer(), bridge.state.emit)
+    clips: dict = {}
+    live_factory = make_live_factory(settings, client, AudioPlayer(), bridge.state.emit, clips)
+    if live_factory:
+        threading.Thread(target=prepare_clips, args=(settings, client, clips), daemon=True).start()
     return Pipeline(
         wake=WakeListener(VOSK_DIR),
         ears=ears,

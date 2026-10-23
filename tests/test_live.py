@@ -108,7 +108,7 @@ class Clock:
 
 
 def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
-             start_verified=None, speaker_check=None, mic_chunk=QUIET, after_chunks=0):
+             start_verified=None, speaker_check=None, mic_chunk=QUIET, after_chunks=0, intruder_audio=None):
     clock = Clock()
     session = FakeSession(turns, after_chunks)
     client = FakeClient(session, error)
@@ -127,6 +127,7 @@ def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
     convo = LiveConversation(
         client=client, model="live-test", mic_factory=make_mic, player=player,
         run_action=run_action, emit=states.append, idle_seconds=idle, clock=clock, owner_name="Ramanar",
+        intruder_audio=intruder_audio,
     )
     outcome = convo.run(b"WAKE", verify=verify, start_verified=start_verified, speaker_check=speaker_check)
     return SimpleNamespace(outcome=outcome, session=session, client=client, player=player,
@@ -189,19 +190,18 @@ def other_voice_says_open_notepad():
     return [[resp(calls=[call("open_app", name="notepad")]), resp(data=b"SURE"), resp(turn_complete=True)]]
 
 
-def test_other_voice_mid_conversation_is_blocked_and_asked_for_the_passkey():
+def test_other_voice_mid_conversation_hears_oops_and_nuero_turns_off():
     checked = []
     player = FakePlayer()
     r = converse(
         other_voice_says_open_notepad(), player=player, verify=lambda p: "wrong", start_verified=True,
         speaker_check=lambda audio: checked.append(len(audio)) or False,
-        mic_chunk=SPEECH, after_chunks=25, idle=40,
+        mic_chunk=SPEECH, after_chunks=25, idle=40, intruder_audio=b"OOPS",
     )
     assert checked and checked[0] >= 20 * 3200  # judged on >= 2 s of their speech
     assert r.ran == []  # Notepad not opened
-    assert tool_result(r, 0) == "Not allowed yet: the passkey has not been verified. Ask for the passkey."
-    assert any("passkey" in t.lower() for t in r.session.client_texts)
-    assert player.played == []  # the answer to the other voice is not played
+    assert player.played == [b"OOPS"]  # only "Oops, this is not Ramanar." - no answer to them
+    assert r.outcome == "intruder"
     assert not r.verified
 
 
@@ -234,6 +234,18 @@ def test_after_the_passkey_the_same_conversation_is_not_rechecked():
                  mic_chunk=SPEECH, after_chunks=25, idle=60)
     assert checked == []
     assert r.ran == [("open_app", {"name": "notepad"})]
+
+
+def test_record_a_sentence_in_the_live_voice():
+    from nuero.live import record_sentence
+
+    session = FakeSession([[resp(data=b"OO"), resp(data=b"PS"), resp(turn_complete=True)]])
+    client = FakeClient(session)
+    audio = asyncio.run(record_sentence(client, "live-test", "Charon", "Oops, this is not Ramanar."))
+    assert audio == b"OOPS"
+    assert session.client_texts == ["Oops, this is not Ramanar."]
+    config = client.configs[0]
+    assert config.speech_config.voice_config.prebuilt_voice_config.voice_name == "Charon"
 
 
 def test_lockout_ends_the_conversation():

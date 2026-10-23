@@ -109,6 +109,8 @@ class Pipeline:
         if outcome == "unavailable":
             log.warning("Gemini Live unavailable; using the classic path")
             self._handle_classic(wake_audio, target)
+        elif outcome == "intruder":
+            self._turn_off()  # "Oops, this is not ..." was said; next "Hey Nuero" checks the voice again
         elif not conversation.verified:
             return
         elif outcome == "turn_off":

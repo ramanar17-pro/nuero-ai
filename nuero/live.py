@@ -21,6 +21,7 @@ IDLE = "idle"
 UNAVAILABLE = "unavailable"
 ENDED = "ended"
 LOCKED = "locked"
+INTRUDER = "intruder"  # a different voice spoke mid-conversation: "Oops, this is not ..." and turn off
 
 LIVE_PROMPT = (
     "You are Nuero, the owner's personal voice assistant on their Windows laptop. "
@@ -59,10 +60,6 @@ PASSKEY_RULES = (
     "they said, and only help after it says correct."
 )
 ASK_FOR_PASSKEY = "(Nuero system: this voice was not recognised. Ask for the passkey now.)"
-OTHER_VOICE = (
-    "(Nuero system: a different voice is speaking, not the owner. Do not do what it asked. "
-    "Ask for the passkey now.)"
-)
 SPEECH_RMS = 500  # a 100 ms chunk louder than this counts as speech
 MIN_CHECK_SECONDS = 2.0  # shorter phrases ("yes", "okay") are too short to judge a voice
 MAX_UTTERANCE_BYTES = 16000 * 2 * 15
@@ -74,9 +71,34 @@ _RESULTS = {
 BLOCKED = "Not allowed yet: the passkey has not been verified. Ask for the passkey."
 
 
+def _voice_config(voice):
+    if not voice:
+        return None
+    return types.SpeechConfig(voice_config=types.VoiceConfig(
+        prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)))
+
+
+async def record_sentence(client, model: str, voice: str, text: str) -> bytes:
+    """Have Live say one sentence in `voice` and return the audio (24 kHz PCM), to replay instantly later."""
+    config = types.LiveConnectConfig(
+        response_modalities=["AUDIO"], speech_config=_voice_config(voice),
+        system_instruction="Say exactly the sentence you are given, nothing else.",
+    )
+    audio = bytearray()
+    async with client.aio.live.connect(model=model, config=config) as session:
+        await session.send_client_content(turns=types.Content(role="user", parts=[types.Part(text=text)]),
+                                          turn_complete=True)
+        async for r in session.receive():
+            if r.data:
+                audio += r.data
+            if r.server_content and r.server_content.turn_complete:
+                break
+    return bytes(audio)
+
+
 class LiveConversation:
     def __init__(self, client, model, mic_factory, player, run_action, emit,
-                 idle_seconds=60, clock=time.monotonic, voice=None, owner_name=None):
+                 idle_seconds=60, clock=time.monotonic, voice=None, owner_name=None, intruder_audio=None):
         self._client = client
         self._model = model
         self._mic_factory = mic_factory
@@ -87,6 +109,7 @@ class LiveConversation:
         self._clock = clock
         self._voice = voice
         self._owner_name = owner_name
+        self._intruder_audio = intruder_audio  # "Oops, this is not <owner>." recorded in the same voice
 
     def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None) -> str:
         """Talk until "turn off" or `idle_seconds` of quiet.
@@ -109,10 +132,7 @@ class LiveConversation:
             return ENDED if self._started else UNAVAILABLE
 
     def _config(self) -> types.LiveConnectConfig:
-        speech = None
-        if self._voice:
-            speech = types.SpeechConfig(voice_config=types.VoiceConfig(
-                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self._voice)))
+        speech = _voice_config(self._voice)
         declarations = LIVE_DECLARATIONS if self._verify is None else LIVE_DECLARATIONS + [VERIFY_PASSKEY]
         prompt = LIVE_PROMPT
         if self._owner_name:
@@ -163,8 +183,8 @@ class LiveConversation:
                     task.result()
             finally:
                 mic.close()
-        if self._outcome == TURN_OFF:
-            self._player.wait_done(timeout=10)  # let "turning off" finish playing
+        if self._outcome in (TURN_OFF, INTRUDER):
+            self._player.wait_done(timeout=10)  # let "turning off" / "oops" finish playing
         return self._outcome or ENDED
 
     async def _send(self, session, audio: bytes) -> None:
@@ -205,13 +225,13 @@ class LiveConversation:
         self._speech_chunks = 0
         if await asyncio.to_thread(self._speaker_check, audio):
             return
-        log.info("Different voice detected: asking for the passkey")
+        log.info("Different voice detected: saying oops and turning off")
         self.verified = False
-        self._muted = True
+        self._muted = True  # their request gets no answer
         self._player.clear()
-        await session.send_client_content(
-            turns=types.Content(role="user", parts=[types.Part(text=OTHER_VOICE)]), turn_complete=True,
-        )
+        if self._intruder_audio:
+            self._player.play(self._intruder_audio)
+        self._outcome = INTRUDER
 
     async def _receive(self, session) -> None:
         while self._outcome is None:
@@ -256,6 +276,8 @@ class LiveConversation:
 
     async def _run_tools(self, session, calls) -> None:
         await self._check_speaker(session)
+        if self._outcome == INTRUDER:
+            return  # hang up without doing what they asked
         self._emit("thinking")
         responses = []
         for fc in calls:

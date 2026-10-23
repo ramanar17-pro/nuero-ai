@@ -158,6 +158,15 @@ def test_live_turn_off_hides_the_orb_and_ends_the_session():
     assert len(lock.checked) == 2  # voice checked again after "turn off"
 
 
+def test_intruder_turns_nuero_off_and_next_start_checks_the_voice_again():
+    lock = FakeLock(owner=True)
+    pipeline, parts = build(lock=lock, live=FakeLive("intruder"), clock=Clock())
+    pipeline.run_once()
+    assert parts.states[-1] == "sleep"  # orb hidden
+    pipeline.run_once()
+    assert len(lock.checked) == 2  # session ended: the voice is checked again at the next "Hey Nuero"
+
+
 def test_live_unavailable_falls_back_to_the_old_path():
     pipeline, parts = build(live=FakeLive("unavailable"))
     pipeline.run_once()

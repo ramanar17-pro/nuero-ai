@@ -42,6 +42,41 @@ def test_live_factory_builds_conversations_from_settings():
     assert (convo._client, convo._player) == ("CLIENT", "PLAYER")
 
 
+def test_intruder_clip_is_recorded_once_then_loaded(tmp_path):
+    calls = []
+
+    def record():
+        calls.append(1)
+        return b"OOPS"
+
+    path = tmp_path / "cache" / "oops.pcm"
+    assert main.load_or_record(path, record) == b"OOPS"
+    assert main.load_or_record(path, record) == b"OOPS"
+    assert calls == [1]
+
+
+def test_intruder_clip_failure_is_not_fatal(tmp_path):
+    def record():
+        raise OSError("offline")
+
+    assert main.load_or_record(tmp_path / "oops.pcm", record) is None
+
+
+def test_intruder_sentence_uses_owner_name():
+    from nuero.config import Settings
+
+    assert main.intruder_sentence(Settings(owner_name="Ramanar")) == "Oops, this is not Ramanar."
+
+
+def test_live_factory_passes_the_intruder_clip():
+    from nuero.config import Settings
+
+    clips = {}
+    factory = main.make_live_factory(Settings(), client=None, player=None, emit=print, clips=clips)
+    clips["intruder"] = b"OOPS"  # recorded in the background after startup
+    assert factory(lambda n, a: "ok")._intruder_audio == b"OOPS"
+
+
 def test_no_live_model_means_classic_path():
     from nuero.config import Settings
 
