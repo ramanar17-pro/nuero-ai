@@ -29,7 +29,7 @@ def list_shortcuts(dirs: list[Path]) -> dict[str, Path]:
     return found
 
 
-def best_match(name: str, shortcuts: dict[str, Path]) -> Path | None:
+def best_match(name: str, shortcuts: dict[str, Path], fuzzy: bool = True) -> Path | None:
     query = " ".join(name.lower().split())
     query = ALIASES.get(query, query)
     if query in shortcuts:
@@ -38,6 +38,8 @@ def best_match(name: str, shortcuts: dict[str, Path]) -> Path | None:
         hits = sorted((k for k in shortcuts if matches(k)), key=len)
         if hits:
             return shortcuts[hits[0]]
+    if not fuzzy:
+        return None
     close = difflib.get_close_matches(query, list(shortcuts), n=1, cutoff=0.6)
     return shortcuts[close[0]] if close else None
 

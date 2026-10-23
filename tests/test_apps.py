@@ -46,6 +46,14 @@ def test_open_app_matches(menu, started, spoken, expected):
     assert started[0].stem == expected
 
 
+def test_strict_match_skips_spelling_guesses(tmp_path):
+    # Real case: "resume" fuzzy-matched a "README" shortcut.
+    shortcuts = {"readme": tmp_path / "README.lnk", "notepad": tmp_path / "Notepad.lnk"}
+    assert apps.best_match("resume", shortcuts) is not None
+    assert apps.best_match("resume", shortcuts, fuzzy=False) is None
+    assert apps.best_match("notepad", shortcuts, fuzzy=False) is not None
+
+
 def test_open_app_unknown(menu, started):
     assert apps.open_app("photoshop", dirs=menu) == "I couldn't find an app called photoshop."
     assert started == []

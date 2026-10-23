@@ -84,7 +84,7 @@ class FakeSpeaker:
         self.offline.append(text)
 
 
-def build(wake=None, ears=None, lock=None, brain=None):
+def build(wake=None, ears=None, lock=None, brain=None, route_fn=lambda text: None, clock=None):
     parts = SimpleNamespace(
         wake=wake or FakeWake(), ears=ears or FakeEars(), lock=lock or FakeLock(),
         brain=brain or FakeBrain(), speaker=FakeSpeaker(),
@@ -98,9 +98,26 @@ def build(wake=None, ears=None, lock=None, brain=None):
     pipeline = Pipeline(
         wake=parts.wake, ears=parts.ears, lock=parts.lock, brain=parts.brain, speaker=parts.speaker,
         emit=parts.states.append, notify=parts.notices.append, capture_window=lambda: 777,
-        dispatch_fn=fake_dispatch, sleep=parts.sleeps.append,
+        dispatch_fn=fake_dispatch, sleep=parts.sleeps.append, route_fn=route_fn,
+        **({"clock": clock} if clock else {}),
     )
     return pipeline, parts
+
+
+def test_simple_command_skips_gemini():
+    decision = Decision("call", name="open_folder", args={"name": "downloads"})
+    pipeline, parts = build(route_fn=lambda text: decision)
+    pipeline.run_once()
+    assert parts.brain.texts == []
+    assert parts.dispatched[0][:2] == ("open_folder", {"name": "downloads"})
+    assert parts.speaker.said == ["Opening Downloads."]
+
+
+def test_what_nuero_heard_is_logged(caplog):
+    pipeline, parts = build()
+    with caplog.at_level("INFO", logger="nuero.pipeline"):
+        pipeline.run_once()
+    assert "Heard: 'open downloads'" in caplog.text
 
 
 def test_command_in_wake_utterance_runs_action():

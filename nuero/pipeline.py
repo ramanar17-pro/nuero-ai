@@ -5,6 +5,7 @@ import time
 
 from nuero.actions.registry import ActionContext, dispatch
 from nuero.errors import ApiKeyError, MicrophoneError, OfflineError
+from nuero.router import route
 from nuero.wake import strip_wake
 
 log = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ def is_turn_off_command(text: str) -> bool:
 
 class Pipeline:
     def __init__(self, wake, ears, lock, brain, speaker, emit, notify, capture_window,
-                 dispatch_fn=dispatch, sleep=time.sleep):
+                 dispatch_fn=dispatch, sleep=time.sleep, route_fn=route, clock=time.monotonic):
         self._wake = wake
         self._ears = ears
         self._lock = lock
@@ -40,6 +41,8 @@ class Pipeline:
         self._capture_window = capture_window
         self._dispatch = dispatch_fn
         self._sleep = sleep
+        self._route = route_fn
+        self._clock = clock
         self.paused = False
         self._stopped = False
         self._sleep_requested = False
@@ -99,6 +102,7 @@ class Pipeline:
             if heard is None:
                 return
             text, audio = heard.text, heard.audio
+        log.info("Heard: %r", text)  # the command only; the passkey is never logged
         if not self._lock.is_owner(audio) and not self._passkey_ok():
             return
         if is_turn_off_command(text):
@@ -107,7 +111,11 @@ class Pipeline:
             self._sleep_requested = True
             return
         self._emit("thinking")
-        decision = self._brain.decide(text)
+        decision = self._route(text)
+        if decision is not None:
+            log.info("Handled locally: %s %s", decision.name, decision.args)
+        else:
+            decision = self._brain.decide(text)
         if decision.kind == "call":
             ctx = ActionContext(
                 say=self._say, listen=self._listen_text,
