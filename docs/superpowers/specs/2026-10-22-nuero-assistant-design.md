@@ -145,8 +145,9 @@ knows the order of steps.
     use Nuero if they know the passkey).
 - **Passkey:** chosen during install (tray "Change passkey" can change it, after the current
   passkey is spoken). Stored as `scrypt(salt, normalized_text)` in `passkey.json`.
-  Normalization: lowercase, convert digits 0–9 to words, then keep letters only (no spaces), because Whisper sometimes merges words ("Bluetigers"). Previously: convert digits 0–9
-  to words ("7" → "seven"), so speech-recognition formatting doesn't matter.
+  Normalization: lowercase, convert digits 0–9 to words ("7" → "seven"), then keep letters
+  only (no spaces), so speech-to-text formatting doesn't matter. Whisper sometimes merges
+  words ("Bluetigers singing").
 - **Correct passkey** → the original command (already captured) runs. No re-asking.
 - **Wrong passkey:** Nuero says "That's not right." After **3 wrong attempts in a row**,
   Nuero says "Locked for 5 minutes" and ignores the wake word for 5 minutes. The counter
