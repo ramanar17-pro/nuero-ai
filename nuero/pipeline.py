@@ -1,7 +1,8 @@
-"""The worker loop: wake → ears → voice lock → brain → action → voice."""
+"""The worker loop: wake → voice lock → live conversation (or the classic path as a backup)."""
 import logging
 import time
 
+from nuero.actions import system
 from nuero.actions.registry import ActionContext, dispatch
 from nuero.errors import ApiKeyError, MicrophoneError, OfflineError
 from nuero.router import is_turn_off_command, route
@@ -23,7 +24,8 @@ SESSION_IDLE_SECONDS = 10 * 60  # after this long without a command, check the v
 
 class Pipeline:
     def __init__(self, wake, ears, lock, brain, speaker, emit, notify, capture_window,
-                 dispatch_fn=dispatch, sleep=time.sleep, route_fn=route, clock=time.monotonic):
+                 dispatch_fn=dispatch, sleep=time.sleep, route_fn=route, clock=time.monotonic,
+                 live_factory=None):
         self._wake = wake
         self._ears = ears
         self._lock = lock
@@ -36,6 +38,7 @@ class Pipeline:
         self._sleep = sleep
         self._route = route_fn
         self._clock = clock
+        self._live_factory = live_factory  # run_action -> conversation with .run(first_audio)
         self.paused = False
         self._stopped = False
         self._sleep_requested = False
@@ -89,6 +92,37 @@ class Pipeline:
             self._emit("sleep" if self._sleep_requested else "hide")
 
     def _handle(self, wake_audio: bytes, target) -> None:
+        if self._live_factory is None:
+            return self._handle_classic(wake_audio, target)
+        if not self._verified(wake_audio):
+            return
+        conversation = self._live_factory(lambda name, args: self._run_live_action(name, args, target))
+        outcome = conversation.run(wake_audio)
+        log.info("Live conversation ended: %s", outcome)
+        if outcome == "turn_off":
+            self._turn_off()
+        elif outcome == "unavailable":
+            log.warning("Gemini Live unavailable; using the classic path")
+            self._handle_classic(wake_audio, target)
+        else:
+            self._session_until = self._clock() + SESSION_IDLE_SECONDS
+
+    def _run_live_action(self, name: str, args: dict, target) -> str:
+        if name == "shutdown_now":
+            return system.shutdown_now()
+        if name == "cancel_shutdown":
+            return system.cancel_shutdown()
+        ctx = ActionContext(
+            say=self._say, listen=self._listen_text, target_window=target, answer=self._brain.answer_question,
+        )
+        return self._dispatch(name, args, ctx)
+
+    def _turn_off(self) -> None:
+        log.info("Turn off: hiding the orb")
+        self._session_until = 0.0
+        self._sleep_requested = True
+
+    def _handle_classic(self, wake_audio: bytes, target) -> None:
         text = strip_wake(self._ears.transcribe(wake_audio))
         audio = wake_audio
         if not text:
@@ -100,10 +134,8 @@ class Pipeline:
         if not self._verified(audio):
             return
         if is_turn_off_command(text):
-            log.info("Turn off: hiding the orb")
-            self._session_until = 0.0
             self._say(TURNING_OFF)
-            self._sleep_requested = True
+            self._turn_off()
             return
         self._emit("thinking")
         decision = self._route(text)

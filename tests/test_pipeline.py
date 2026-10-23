@@ -84,7 +84,22 @@ class FakeSpeaker:
         self.offline.append(text)
 
 
-def build(wake=None, ears=None, lock=None, brain=None, route_fn=lambda text: None, clock=None):
+class FakeLive:
+    def __init__(self, outcome="idle"):
+        self.outcome = outcome
+        self.started_with = []
+        self.run_action = None
+
+    def factory(self, run_action):
+        self.run_action = run_action
+        return self
+
+    def run(self, first_audio):
+        self.started_with.append(first_audio)
+        return self.outcome
+
+
+def build(wake=None, ears=None, lock=None, brain=None, route_fn=lambda text: None, clock=None, live=None):
     parts = SimpleNamespace(
         wake=wake or FakeWake(), ears=ears or FakeEars(), lock=lock or FakeLock(),
         brain=brain or FakeBrain(), speaker=FakeSpeaker(),
@@ -99,9 +114,65 @@ def build(wake=None, ears=None, lock=None, brain=None, route_fn=lambda text: Non
         wake=parts.wake, ears=parts.ears, lock=parts.lock, brain=parts.brain, speaker=parts.speaker,
         emit=parts.states.append, notify=parts.notices.append, capture_window=lambda: 777,
         dispatch_fn=fake_dispatch, sleep=parts.sleeps.append, route_fn=route_fn,
+        live_factory=live.factory if live else None,
         **({"clock": clock} if clock else {}),
     )
     return pipeline, parts
+
+
+class RecordingEars(FakeEars):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.transcribed = 0
+
+    def transcribe(self, raw):
+        self.transcribed += 1
+        return super().transcribe(raw)
+
+
+def test_live_conversation_handles_the_talk():
+    live = FakeLive("idle")
+    ears = RecordingEars()
+    pipeline, parts = build(ears=ears, live=live)
+    pipeline.run_once()
+    assert live.started_with == [b"wake-audio"]
+    assert ears.transcribed == 0  # no Whisper step
+    assert parts.brain.texts == []
+    assert parts.states[0] == "listening"
+    assert parts.states[-1] == "hide"  # orb stays on screen
+
+
+def test_live_turn_off_hides_the_orb_and_ends_the_session():
+    lock = FakeLock(owner=True)
+    pipeline, parts = build(lock=lock, live=FakeLive("turn_off"), clock=Clock())
+    pipeline.run_once()
+    pipeline.run_once()
+    assert parts.states[-1] == "sleep"
+    assert len(lock.checked) == 2  # voice checked again after "turn off"
+
+
+def test_live_unavailable_falls_back_to_the_old_path():
+    pipeline, parts = build(live=FakeLive("unavailable"))
+    pipeline.run_once()
+    assert parts.brain.texts == ["open downloads"]
+    assert parts.speaker.said == ["Opening Downloads."]
+
+
+def test_live_not_started_for_a_stranger_without_passkey():
+    live = FakeLive()
+    ears = FakeEars(heard=[Heard("red tiger", b"pk")])
+    pipeline, parts = build(ears=ears, lock=FakeLock(owner=False, passkey=["wrong"]), live=live)
+    pipeline.run_once()
+    assert live.started_with == []
+
+
+def test_live_actions_use_the_saved_window():
+    live = FakeLive()
+    pipeline, parts = build(live=live)
+    pipeline.run_once()
+    assert live.run_action("open_folder", {"name": "Downloads"}) == "Opening Downloads."
+    name, args, ctx = parts.dispatched[0]
+    assert (name, args, ctx.target_window) == ("open_folder", {"name": "Downloads"}, 777)
 
 
 def test_simple_command_skips_gemini():
