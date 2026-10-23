@@ -16,7 +16,7 @@ def test_settings_file_overrides_and_ignores_unknown(tmp_path):
     settings = load_settings(path)
     assert settings.voice == "en-GB-SoniaNeural"
     assert settings.orb_size == 90
-    assert settings.gemini_model == "gemini-2.5-flash"
+    assert settings.gemini_model == "gemini-3.5-flash"
 
 
 def test_api_key_round_trip(tmp_path):

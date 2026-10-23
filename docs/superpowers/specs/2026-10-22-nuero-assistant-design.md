@@ -46,7 +46,7 @@ Python 3.11 desktop app, one process, two threads:
 | Wake word | `vosk` + `vosk-model-small-en-us-0.15` (~40 MB) | No | Free |
 | Speech → text | `SpeechRecognition` (`recognize_google`, no key) + `PyAudio` | Yes | Free |
 | Voice lock | `resemblyzer` (CPU PyTorch) | No | Free |
-| Brain | Google Gemini API free tier via `google-genai`, model `gemini-2.5-flash` (configurable) | Yes | Free tier |
+| Brain | Google Gemini API free tier via `google-genai`, model `gemini-3.5-flash` (configurable) | Yes | Free tier |
 | Text → speech | `edge-tts` (default voice `en-US-AriaNeural`), played with `pygame.mixer` | Yes | Free |
 | Fallback speech (offline messages only) | `pyttsx3` (Windows SAPI) | No | Free |
 | Orb + tray | `PySide6` | No | Free |
@@ -185,7 +185,7 @@ rename anything.
 | 8 | `write_text` | `text` (written by the AI) | Type into the window that was in front **when the wake word was heard** (handle saved via `win32gui.GetForegroundWindow`). Put the text on the clipboard, re-focus that window, and send Ctrl+V. If that window was the desktop, taskbar, or none → only copy and say "I copied it, paste it where you want." |
 | 9 | `open_folder` | `name` | Known names: Desktop, Documents, Downloads, Pictures, Music, Videos (resolved via Windows known-folder paths, so OneDrive redirection works). Opens in Explorer. Unknown → "I don't know that folder." |
 | 10 | `find_file` | `name` | Search Desktop, Documents, and Downloads recursively (skip hidden/system folders, max 20,000 files scanned). Score: all query words in the filename (case-insensitive) first, then most recently modified. Open the best match and say "Opened X. I found N other matches." if there are more. None → "I couldn't find a file called X." |
-| 11 | `answer_question` | `question` | Separate Gemini call with Google Search grounding enabled (for live facts like scores and news), same 1–3 sentence rule. The answer is spoken. |
+| 11 | `answer_question` | `question` | Separate Gemini call with Google Search grounding enabled (for live facts like scores and news), same 1–3 sentence rule. The free tier refuses grounding (429), so Nuero falls back to a plain Gemini answer from its own knowledge (may be out of date for live events). The answer is spoken. |
 
 Every action returns a short sentence for Nuero to speak.
 
@@ -194,7 +194,7 @@ Every action returns a short sentence for Nuero to speak.
 ```json
 {
   "voice": "en-US-AriaNeural",
-  "gemini_model": "gemini-2.5-flash",
+  "gemini_model": "gemini-3.5-flash",
   "orb_size": 110,
   "orb_margin": 16,
   "voice_match_threshold": 0.80,

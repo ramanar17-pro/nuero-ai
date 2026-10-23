@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 @dataclass
 class Settings:
     voice: str = "en-US-AriaNeural"
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash"
     orb_size: int = 110
     orb_margin: int = 16
     voice_match_threshold: float = 0.80

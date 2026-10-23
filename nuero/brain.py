@@ -46,6 +46,8 @@ class Brain:
             system_instruction=ANSWER_PROMPT,
             tools=[types.Tool(google_search=types.GoogleSearch())],
         )
+        # The free tier refuses Google Search grounding; answer from Gemini's own knowledge instead.
+        self._plain_answer_config = types.GenerateContentConfig(system_instruction=ANSWER_PROMPT)
 
     @classmethod
     def from_key(cls, api_key: str, model: str) -> "Brain":
@@ -64,7 +66,10 @@ class Brain:
 
     def answer_question(self, question: str) -> str:
         try:
-            response = self._generate(question, self._answer_config)
+            try:
+                response = self._generate(question, self._answer_config)
+            except QuotaError:
+                response = self._generate(question, self._plain_answer_config)
         except QuotaError:
             return QUOTA_MESSAGE
         return (response.text or "").strip() or NO_ANSWER

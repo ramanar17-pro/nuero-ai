@@ -74,6 +74,23 @@ def test_network_failure_raises_offline():
         brain.decide("hi")
 
 
+class SearchBlockedModels(FakeModels):
+    """Free tier: Google Search grounding is refused with 429, plain answers work."""
+
+    def generate_content(self, model, contents, config):
+        self.calls.append((model, contents, config))
+        if config.tools and config.tools[0].google_search is not None:
+            raise errors.APIError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+        return response(text="Sundar Pichai.")
+
+
+def test_answer_question_falls_back_when_search_not_allowed():
+    models = SearchBlockedModels(None)
+    brain = Brain(SimpleNamespace(models=models), "test-model")
+    assert brain.answer_question("who runs google") == "Sundar Pichai."
+    assert not models.calls[-1][2].tools
+
+
 def test_answer_question_uses_google_search():
     brain, models = brain_with(response(text="India won by 5 wickets."))
     assert brain.answer_question("who won the match") == "India won by 5 wickets."
