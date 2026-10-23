@@ -1,0 +1,99 @@
+import numpy as np
+import pytest
+
+from nuero.voicelock import (
+    VoiceLock,
+    build_voiceprint,
+    check_passkey,
+    normalize_passkey,
+    save_passkey,
+)
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_normalize_passkey():
+    assert normalize_passkey("  Blue-Tiger 7! ") == "blue tiger seven"
+
+
+def test_save_and_check_passkey(tmp_path):
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tiger seven", path)
+    assert check_passkey("Blue tiger 7", path)
+    assert not check_passkey("red tiger seven", path)
+    assert "blue" not in path.read_text()
+
+
+def test_check_passkey_missing_file(tmp_path):
+    assert not check_passkey("anything", tmp_path / "none.json")
+
+
+def test_build_voiceprint_is_unit_mean():
+    voiceprint = build_voiceprint([[1, 0], [0, 1]], lambda clip: np.array(clip, dtype=float))
+    np.testing.assert_allclose(voiceprint, [0.70710678, 0.70710678], atol=1e-6)
+
+
+@pytest.fixture
+def files(tmp_path):
+    np.save(tmp_path / "vp.npy", np.array([1.0, 0.0]))
+    save_passkey("blue tiger", tmp_path / "pk.json")
+    return tmp_path
+
+
+def make_lock(folder, vector=(1.0, 0.0), clock=None, embed=None):
+    return VoiceLock(
+        folder / "vp.npy",
+        folder / "pk.json",
+        threshold=0.8,
+        embed=embed or (lambda audio: np.array(vector)),
+        clock=clock or Clock(),
+    )
+
+
+def test_owner_voice_passes(files):
+    assert make_lock(files, vector=(0.9, 0.436)).is_owner(b"audio")
+
+
+def test_other_voice_fails(files):
+    assert not make_lock(files, vector=(0.5, 0.866)).is_owner(b"audio")
+
+
+def test_missing_voiceprint_fails(files):
+    (files / "vp.npy").unlink()
+    lock = make_lock(files)
+    assert not lock.has_voiceprint()
+    assert not lock.is_owner(b"audio")
+
+
+def test_embedding_error_fails(files):
+    def boom(audio):
+        raise ValueError("too short")
+
+    assert not make_lock(files, embed=boom).is_owner(b"")
+
+
+def test_success_resets_wrong_count(files):
+    lock = make_lock(files)
+    assert lock.try_passkey("nope") == "wrong"
+    assert lock.try_passkey("nope") == "wrong"
+    assert lock.try_passkey("blue tiger") == "ok"
+    assert lock.try_passkey("nope") == "wrong"
+
+
+def test_three_wrong_locks_for_five_minutes(files):
+    clock = Clock()
+    lock = make_lock(files, clock=clock)
+    assert lock.try_passkey("a") == "wrong"
+    assert lock.try_passkey("b") == "wrong"
+    assert lock.try_passkey("c") == "locked"
+    assert lock.is_locked()
+    assert lock.try_passkey("blue tiger") == "locked"
+    clock.t = 301
+    assert not lock.is_locked()
+    assert lock.try_passkey("blue tiger") == "ok"
