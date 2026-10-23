@@ -19,6 +19,7 @@ KEY_PROBLEM = "Gemini API key is missing or wrong — run install.py"
 MIC_PROBLEM = "Nuero can't find a microphone"
 MIC_RETRY_SECONDS = 30
 TURNING_OFF = "Turning off."
+SESSION_IDLE_SECONDS = 10 * 60  # after this long without a command, check the voice again
 _TURN_OFF_MAX_WORDS = 6  # room for a misheard wake word, e.g. "Hey new arrow, turn off."
 
 
@@ -46,6 +47,7 @@ class Pipeline:
         self.paused = False
         self._stopped = False
         self._sleep_requested = False
+        self._session_until = 0.0  # owner verified until this time (voice or passkey)
 
     def stop(self) -> None:
         self._stopped = True
@@ -103,10 +105,11 @@ class Pipeline:
                 return
             text, audio = heard.text, heard.audio
         log.info("Heard: %r", text)  # the command only; the passkey is never logged
-        if not self._lock.is_owner(audio) and not self._passkey_ok():
+        if not self._verified(audio):
             return
         if is_turn_off_command(text):
             log.info("Turn off: hiding the orb")
+            self._session_until = 0.0
             self._say(TURNING_OFF)
             self._sleep_requested = True
             return
@@ -125,6 +128,16 @@ class Pipeline:
         else:
             reply = decision.text
         self._say(reply)
+
+    def _verified(self, audio: bytes) -> bool:
+        """Check the owner once per session: until "turn off" or 10 idle minutes."""
+        now = self._clock()
+        if now < self._session_until:
+            log.info("Voice check skipped: session active")
+        elif not (self._lock.is_owner(audio) or self._passkey_ok()):
+            return False
+        self._session_until = now + SESSION_IDLE_SECONDS
+        return True
 
     def _passkey_ok(self) -> bool:
         self._say(NOT_YOU)

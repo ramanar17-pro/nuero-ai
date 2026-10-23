@@ -155,6 +155,19 @@ knows the order of steps.
   resets after any success.
 - If the voiceprint file is missing, every command needs the passkey, and the tray shows
   "Set up my voice".
+- **Session:** once verified (voice or passkey), later commands skip the check until the
+  owner says "turn off" or 10 minutes pass with no command. Short laptop-mic clips make
+  per-command voice checks unreliable, so checking once per session is the default.
+- The text of each command is logged (`Heard: ...`) to diagnose problems. The passkey reply
+  is never logged.
+
+### 6.3b Local commands (`router.py`)
+- Before Gemini, simple commands are matched on the laptop: open app (exact or partial
+  Start Menu name, no fuzzy guesses), open folder, open YouTube/Gmail/Google, play on
+  YouTube, Google search, volume, brightness, find file, shutdown (still confirmed).
+- Patterns search anywhere in the text, so a misheard wake word in front is ignored.
+- Anything unclear goes to Gemini. Saves ~1.7 s per simple command and works offline.
+- The Whisper name hint "Hey Nuero," is used only for the wake recording.
 
 ### 6.4 Brain (`brain.py`)
 - One Gemini `generate_content` call per command, with:

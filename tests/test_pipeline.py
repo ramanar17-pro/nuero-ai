@@ -231,6 +231,58 @@ def test_is_turn_off_command(text, expected):
     assert is_turn_off_command(text) is expected
 
 
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_voice_is_checked_once_per_session():
+    lock = FakeLock(owner=False, passkey=["ok"])
+    ears = FakeEars(heard=[Heard("blue tigers singing", b"pk")])
+    pipeline, parts = build(ears=ears, lock=lock, clock=Clock())
+    pipeline.run_once()
+    pipeline.run_once()  # FakeLock has no passkey answers left: asking again would fail
+    assert len(lock.checked) == 1
+    assert parts.speaker.said == [NOT_YOU, "Opening Downloads.", "Opening Downloads."]
+
+
+def test_turn_off_ends_the_session():
+    lock = FakeLock(owner=True)
+    ears = FakeEars()
+    pipeline, parts = build(ears=ears, lock=lock, clock=Clock())
+    pipeline.run_once()
+    ears.transcript = "Hey Nuero, turn off."
+    pipeline.run_once()
+    ears.transcript = "hey neuro open downloads"
+    pipeline.run_once()
+    assert len(lock.checked) == 2  # first command, and again after "turn off"
+
+
+def test_session_expires_after_ten_idle_minutes():
+    lock = FakeLock(owner=True)
+    clock = Clock()
+    pipeline, parts = build(lock=lock, clock=clock)
+    pipeline.run_once()
+    clock.t += 9 * 60
+    pipeline.run_once()
+    assert len(lock.checked) == 1
+    clock.t += 10 * 60 + 1
+    pipeline.run_once()
+    assert len(lock.checked) == 2
+
+
+def test_wrong_passkey_does_not_start_a_session():
+    lock = FakeLock(owner=False, passkey=["wrong", "ok"])
+    ears = FakeEars(heard=[Heard("red tiger", b"pk"), Heard("blue tigers singing", b"pk")])
+    pipeline, parts = build(ears=ears, lock=lock, clock=Clock())
+    pipeline.run_once()
+    pipeline.run_once()
+    assert parts.speaker.said == [NOT_YOU, WRONG, NOT_YOU, "Opening Downloads."]
+
+
 def test_paused_does_not_listen():
     pipeline, parts = build()
     pipeline.paused = True
