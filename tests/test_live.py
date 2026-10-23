@@ -20,8 +20,9 @@ def call(tool, **args):
 
 
 class FakeSession:
-    def __init__(self, turns):
+    def __init__(self, turns, after_chunks=0):
         self.turns = list(turns)
+        self.after_chunks = after_chunks  # wait for this much mic audio before answering
         self.sent_audio = []
         self.tool_responses = []
         self.client_texts = []
@@ -38,6 +39,8 @@ class FakeSession:
     async def receive(self):
         if not self.turns:
             await asyncio.sleep(3600)  # nothing more from the model
+        while len(self.sent_audio) < self.after_chunks:
+            await asyncio.sleep(0.001)
         for r in self.turns.pop(0):
             yield r
 
@@ -57,15 +60,20 @@ class FakeClient:
         yield self.session
 
 
+QUIET = b"\x01\x01" * 1600
+SPEECH = b"\x00\x10" * 1600  # loud enough to count as speech
+
+
 class FakeMic:
-    def __init__(self, clock):
+    def __init__(self, clock, chunk=QUIET):
         self.clock = clock
+        self.chunk = chunk
         self.closed = False
 
     async def read(self):
         await asyncio.sleep(0.005)
         self.clock.t += 1  # each read = 1 "second" so idle tests run fast
-        return b"\x01\x01" * 1600
+        return self.chunk
 
     def close(self):
         self.closed = True
@@ -99,9 +107,10 @@ class Clock:
         return self.t
 
 
-def converse(turns, player=None, actions=None, error=None, idle=3, verify=None):
+def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
+             start_verified=None, speaker_check=None, mic_chunk=QUIET, after_chunks=0):
     clock = Clock()
-    session = FakeSession(turns)
+    session = FakeSession(turns, after_chunks)
     client = FakeClient(session, error)
     player = player or FakePlayer()
     ran, states = [], []
@@ -112,14 +121,14 @@ def converse(turns, player=None, actions=None, error=None, idle=3, verify=None):
         return (actions or {}).get(name, "Done.")
 
     def make_mic():
-        mics.append(FakeMic(clock))
+        mics.append(FakeMic(clock, mic_chunk))
         return mics[-1]
 
     convo = LiveConversation(
         client=client, model="live-test", mic_factory=make_mic, player=player,
         run_action=run_action, emit=states.append, idle_seconds=idle, clock=clock,
     )
-    outcome = convo.run(b"WAKE", verify=verify)
+    outcome = convo.run(b"WAKE", verify=verify, start_verified=start_verified, speaker_check=speaker_check)
     return SimpleNamespace(outcome=outcome, session=session, client=client, player=player,
                            ran=ran, states=states, mics=mics, verified=convo.verified)
 
@@ -174,6 +183,57 @@ def test_passkey_is_never_written_to_the_log(caplog):
         converse(turns, verify=lambda phrase: "ok")
     assert "blue tigers" not in caplog.text
     assert "open notepad" in caplog.text  # after verification, commands are logged again
+
+
+def other_voice_says_open_notepad():
+    return [[resp(calls=[call("open_app", name="notepad")]), resp(data=b"SURE"), resp(turn_complete=True)]]
+
+
+def test_other_voice_mid_conversation_is_blocked_and_asked_for_the_passkey():
+    checked = []
+    player = FakePlayer()
+    r = converse(
+        other_voice_says_open_notepad(), player=player, verify=lambda p: "wrong", start_verified=True,
+        speaker_check=lambda audio: checked.append(len(audio)) or False,
+        mic_chunk=SPEECH, after_chunks=25, idle=40,
+    )
+    assert checked and checked[0] >= 20 * 3200  # judged on >= 2 s of their speech
+    assert r.ran == []  # Notepad not opened
+    assert tool_result(r, 0) == "Not allowed yet: the passkey has not been verified. Ask for the passkey."
+    assert any("passkey" in t.lower() for t in r.session.client_texts)
+    assert player.played == []  # the answer to the other voice is not played
+    assert not r.verified
+
+
+def test_owner_voice_mid_conversation_carries_on():
+    r = converse(
+        other_voice_says_open_notepad(), verify=lambda p: "wrong", start_verified=True,
+        speaker_check=lambda audio: True, mic_chunk=SPEECH, after_chunks=25, idle=40,
+    )
+    assert r.ran == [("open_app", {"name": "notepad"})]
+    assert r.session.client_texts == []
+
+
+def test_short_phrases_are_not_judged():
+    # "yes" / "okay" are too short to judge a voice reliably (owner scored low on short clips).
+    checked = []
+    r = converse(
+        other_voice_says_open_notepad(), verify=lambda p: "wrong", start_verified=True,
+        speaker_check=lambda audio: checked.append(1) or False, mic_chunk=SPEECH, after_chunks=5, idle=40,
+    )
+    assert checked == []
+    assert r.ran == [("open_app", {"name": "notepad"})]
+
+
+def test_after_the_passkey_the_same_conversation_is_not_rechecked():
+    turns = [[resp(calls=[call("verify_passkey", phrase="blue tigers singing")]), resp(turn_complete=True)],
+             [resp(calls=[call("open_app", name="notepad")]), resp(turn_complete=True)]]
+    checked = []
+    r = converse(turns, verify=lambda p: "ok", start_verified=False,
+                 speaker_check=lambda audio: checked.append(1) or False,
+                 mic_chunk=SPEECH, after_chunks=25, idle=60)
+    assert checked == []
+    assert r.ran == [("open_app", {"name": "notepad"})]
 
 
 def test_lockout_ends_the_conversation():

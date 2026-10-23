@@ -97,10 +97,12 @@ class FakeLive:
         self.run_action = run_action
         return self
 
-    def run(self, first_audio, verify=None):
+    def run(self, first_audio, verify=None, start_verified=None, speaker_check=None):
         self.started_with.append(first_audio)
         self.verifiers.append(verify)
-        self.verified = verify is None or self.passkey_ok
+        self.starts_verified = getattr(self, "starts_verified", []) + [start_verified]
+        self.speaker_checks = getattr(self, "speaker_checks", []) + [speaker_check]
+        self.verified = bool(start_verified) or self.passkey_ok
         return self.outcome
 
 
@@ -167,7 +169,9 @@ def test_owner_voice_starts_live_without_passkey():
     live = FakeLive()
     pipeline, parts = build(live=live)
     pipeline.run_once()
-    assert live.verifiers == [None]
+    assert live.starts_verified == [True]
+    # ...but Live can still ask for the passkey if another voice speaks later
+    assert live.verifiers[0] is not None and live.speaker_checks[0] is not None
 
 
 def test_unknown_voice_gets_passkey_from_live_not_the_old_voice():
@@ -176,10 +180,10 @@ def test_unknown_voice_gets_passkey_from_live_not_the_old_voice():
     pipeline, parts = build(lock=lock, live=live, clock=Clock())
     pipeline.run_once()
     assert parts.speaker.said == []  # the old voice says nothing
-    verify = live.verifiers[0]
-    assert verify is not None and verify("blue tigers singing") == "ok"
+    assert live.starts_verified == [False]
+    assert live.verifiers[0]("blue tigers singing") == "ok"
     pipeline.run_once()
-    assert live.verifiers[1] is None  # session started: no passkey second time
+    assert live.starts_verified[1] is True  # session started: no passkey at the start next time
 
 
 def test_wrong_passkey_in_live_does_not_start_a_session():
@@ -188,7 +192,7 @@ def test_wrong_passkey_in_live_does_not_start_a_session():
     pipeline, parts = build(lock=lock, live=live, clock=Clock())
     pipeline.run_once()
     pipeline.run_once()
-    assert all(v is not None for v in live.verifiers)
+    assert live.starts_verified == [False, False]
     assert parts.speaker.said == []
 
 

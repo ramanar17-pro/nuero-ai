@@ -99,9 +99,12 @@ class Pipeline:
             owner = True
         else:
             owner = self._lock.is_owner(wake_audio)
-        # Not recognised: Live itself asks for the passkey (same voice), and blocks actions until it's right.
+        # Live asks for the passkey itself (same voice) when the wake voice isn't recognised, or when a
+        # different voice speaks later in the conversation; actions are blocked until it's right.
         conversation = self._live_factory(lambda name, args: self._run_live_action(name, args, target))
-        outcome = conversation.run(wake_audio, verify=None if owner else self._lock.try_passkey)
+        outcome = conversation.run(
+            wake_audio, verify=self._lock.try_passkey, start_verified=owner, speaker_check=self._lock.is_owner,
+        )
         log.info("Live conversation ended: %s", outcome)
         if outcome == "unavailable":
             log.warning("Gemini Live unavailable; using the classic path")

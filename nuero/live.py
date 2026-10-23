@@ -8,6 +8,7 @@ import contextlib
 import logging
 import time
 
+import numpy as np
 from google.genai import types
 
 from nuero.actions.registry import DECLARATIONS
@@ -52,7 +53,19 @@ LOCKED_PROMPT = (
     "exactly the words they said. Do not help with anything until verify_passkey says it is correct. "
     "If it is wrong, say so and ask again. If it says locked, tell them Nuero is locked for 5 minutes."
 )
+PASSKEY_RULES = (
+    " If Nuero tells you a voice was not recognised, do not do what that voice asked: ask "
+    "'I'm not sure it's you. Please say your passkey.', call verify_passkey with exactly the words "
+    "they said, and only help after it says correct."
+)
 ASK_FOR_PASSKEY = "(Nuero system: this voice was not recognised. Ask for the passkey now.)"
+OTHER_VOICE = (
+    "(Nuero system: a different voice is speaking, not the owner. Do not do what it asked. "
+    "Ask for the passkey now.)"
+)
+SPEECH_RMS = 500  # a 100 ms chunk louder than this counts as speech
+MIN_CHECK_SECONDS = 2.0  # shorter phrases ("yes", "okay") are too short to judge a voice
+MAX_UTTERANCE_BYTES = 16000 * 2 * 15
 _RESULTS = {
     "ok": "Correct. The owner is verified. Say welcome back in a few words and help them.",
     "wrong": "Wrong passkey. Tell them and ask once more.",
@@ -74,17 +87,20 @@ class LiveConversation:
         self._clock = clock
         self._voice = voice
 
-    def run(self, first_audio: bytes, verify=None) -> str:
+    def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None) -> str:
         """Talk until "turn off" or `idle_seconds` of quiet.
 
-        verify: None when the owner's voice was recognised. Otherwise a passkey checker
-        (phrase -> "ok" / "wrong" / "locked"): Live asks for the passkey in its own voice and
-        every action is blocked until it is right.
+        verify: passkey checker (phrase -> "ok" / "wrong" / "locked"); Live asks for the passkey in
+            its own voice and every action is blocked until it is right.
+        start_verified: was the wake voice recognised? Defaults to "no passkey checker given".
+        speaker_check: audio -> is it the owner? Used on each longer utterance, so another voice
+            mid-conversation is asked for the passkey too.
         Returns turn_off / idle / ended / unavailable / locked.
         """
         self._started = False
         self._verify = verify
-        self.verified = verify is None
+        self.verified = (verify is None) if start_verified is None else start_verified
+        self._speaker_check = speaker_check
         try:
             return asyncio.run(self._run(first_audio))
         except Exception:
@@ -96,10 +112,15 @@ class LiveConversation:
         if self._voice:
             speech = types.SpeechConfig(voice_config=types.VoiceConfig(
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self._voice)))
-        declarations = LIVE_DECLARATIONS if self.verified else LIVE_DECLARATIONS + [VERIFY_PASSKEY]
+        declarations = LIVE_DECLARATIONS if self._verify is None else LIVE_DECLARATIONS + [VERIFY_PASSKEY]
+        prompt = LIVE_PROMPT
+        if self._verify is not None:
+            prompt += PASSKEY_RULES
+        if not self.verified:
+            prompt += LOCKED_PROMPT
         return types.LiveConnectConfig(
             response_modalities=["AUDIO"],
-            system_instruction=LIVE_PROMPT if self.verified else LIVE_PROMPT + LOCKED_PROMPT,
+            system_instruction=prompt,
             tools=[types.Tool(function_declarations=[types.FunctionDeclaration(**d) for d in declarations])],
             input_audio_transcription=types.AudioTranscriptionConfig(),
             speech_config=speech,
@@ -112,6 +133,11 @@ class LiveConversation:
         self._heard_private = False
         self._heard = ""
         self._last_activity = self._clock()
+        self._utterance = bytearray()  # the speaker's latest words, for the voice check
+        self._speech_chunks = 0
+        self._turn_checked = False
+        self._passkey_session = False  # let in by passkey: don't re-check this conversation
+        self._muted = False  # drop the answer meant for a voice that isn't the owner
         async with self._client.aio.live.connect(model=self._model, config=self._config()) as session:
             self._started = True
             mic = self._mic_factory()
@@ -147,10 +173,41 @@ class LiveConversation:
                 # The laptop mic would hear Nuero's own voice; send silence instead.
                 chunk = bytes(len(chunk))
                 self._last_activity = self._clock()
+            else:
+                self._remember(chunk)
             await self._send(session, chunk)
             if self._clock() - self._last_activity > self._idle_seconds:
                 self._outcome = IDLE
                 return
+
+    def _remember(self, chunk: bytes) -> None:
+        samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+        if samples.size and np.sqrt(np.mean(samples ** 2)) > SPEECH_RMS:
+            self._speech_chunks += 1
+        self._utterance += chunk
+        if len(self._utterance) > MAX_UTTERANCE_BYTES:
+            del self._utterance[: len(self._utterance) - MAX_UTTERANCE_BYTES]
+
+    async def _check_speaker(self, session) -> None:
+        """Before Nuero acts or answers: is the latest voice still the owner's?"""
+        if (self._turn_checked or not self.verified or self._speaker_check is None
+                or self._passkey_session):
+            return
+        self._turn_checked = True
+        if self._speech_chunks * 0.1 < MIN_CHECK_SECONDS:
+            return
+        audio = bytes(self._utterance)
+        self._utterance.clear()
+        self._speech_chunks = 0
+        if await asyncio.to_thread(self._speaker_check, audio):
+            return
+        log.info("Different voice detected: asking for the passkey")
+        self.verified = False
+        self._muted = True
+        self._player.clear()
+        await session.send_client_content(
+            turns=types.Content(role="user", parts=[types.Part(text=OTHER_VOICE)]), turn_complete=True,
+        )
 
     async def _receive(self, session) -> None:
         while self._outcome is None:
@@ -161,8 +218,10 @@ class LiveConversation:
 
     async def _handle(self, session, r) -> None:
         if r.data:
-            self._emit("speaking")
-            self._player.play(r.data)
+            await self._check_speaker(session)
+            if not self._muted:
+                self._emit("speaking")
+                self._player.play(r.data)
             self._last_activity = self._clock()
         content = r.server_content
         if content:
@@ -173,10 +232,15 @@ class LiveConversation:
                 self._last_activity = self._clock()
             if content.interrupted:
                 self._player.clear()
+                self._muted = False
             if content.turn_complete:
                 if self._heard and not self._heard_private:
                     log.info("Heard: %r", self._heard.strip())
                 self._heard_private = False
+                self._muted = False
+                self._turn_checked = False
+                self._utterance.clear()
+                self._speech_chunks = 0
                 if self._lockout_pending:
                     self._outcome = LOCKED
                 elif self._turn_off_pending or (self.verified and is_turn_off_command(self._heard)):
@@ -187,6 +251,7 @@ class LiveConversation:
             await self._run_tools(session, r.tool_call.function_calls)
 
     async def _run_tools(self, session, calls) -> None:
+        await self._check_speaker(session)
         self._emit("thinking")
         responses = []
         for fc in calls:
@@ -212,6 +277,7 @@ class LiveConversation:
         log.info("Passkey check: %s", status)
         if status == "ok":
             self.verified = True
+            self._passkey_session = True
         elif status == "locked":
             self._lockout_pending = True
         return _RESULTS.get(status, _RESULTS["wrong"])
