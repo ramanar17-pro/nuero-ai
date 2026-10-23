@@ -21,9 +21,9 @@ _DIGIT_WORDS = {
 
 
 def normalize_passkey(text: str) -> str:
-    text = re.sub(r"\d", lambda m: f" {_DIGIT_WORDS[m.group()]} ", text.lower())
-    text = re.sub(r"[^a-z ]", " ", text)
-    return " ".join(text.split())
+    """Letters only: speech-to-text may merge words ("Bluetigers") or add punctuation."""
+    text = re.sub(r"\d", lambda m: _DIGIT_WORDS[m.group()], text.lower())
+    return re.sub(r"[^a-z]", "", text)
 
 
 def hash_passkey(text: str, salt: bytes) -> bytes:

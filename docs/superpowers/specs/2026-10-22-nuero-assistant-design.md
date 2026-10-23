@@ -139,13 +139,13 @@ knows the order of steps.
 - **Enrollment** (install.py or tray "Re-train my voice"): owner reads 10 provided sentences.
   The average Resemblyzer embedding is saved to `voiceprint.npy`.
 - **Check:** embedding of the command audio vs. voiceprint, cosine similarity.
-  - `≥ voice_match_threshold` (default **0.80**, in settings) → owner, continue.
+  - `≥ voice_match_threshold` (default **0.70**, in settings; owner's real laptop-mic scores were 0.73–0.85) → owner, continue.
   - Otherwise → Nuero says *"I'm not sure it's you. Say your passkey."* and records one
     reply. This applies to everyone who isn't a clear match (owner's choice: strangers may
     use Nuero if they know the passkey).
 - **Passkey:** chosen during install (tray "Change passkey" can change it, after the current
   passkey is spoken). Stored as `scrypt(salt, normalized_text)` in `passkey.json`.
-  Normalization: lowercase, keep letters/digits/spaces, collapse spaces, convert digits 0–9
+  Normalization: lowercase, convert digits 0–9 to words, then keep letters only (no spaces), because Whisper sometimes merges words ("Bluetigers"). Previously: convert digits 0–9
   to words ("7" → "seven"), so speech-recognition formatting doesn't matter.
 - **Correct passkey** → the original command (already captured) runs. No re-asking.
 - **Wrong passkey:** Nuero says "That's not right." After **3 wrong attempts in a row**,
@@ -197,7 +197,7 @@ Every action returns a short sentence for Nuero to speak.
   "gemini_model": "gemini-3.5-flash",
   "orb_size": 110,
   "orb_margin": 16,
-  "voice_match_threshold": 0.80,
+  "voice_match_threshold": 0.70,
   "listen_start_timeout_s": 5,
   "listen_max_s": 15
 }

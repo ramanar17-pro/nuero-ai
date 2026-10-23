@@ -135,7 +135,7 @@ def choose_passkey() -> None:
             raise SystemExit("That's not the current passkey. Nothing was changed.")
     while True:
         first = getpass.getpass("\nType your new passkey phrase, e.g. 'blue tiger seven' (hidden): ")
-        if len(normalize_passkey(first).split()) < 2:
+        if len(first.split()) < 2:
             print("Use at least two words.")
             continue
         if normalize_passkey(getpass.getpass("Type it again: ")) != normalize_passkey(first):

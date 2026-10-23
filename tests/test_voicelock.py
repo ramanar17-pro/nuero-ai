@@ -19,7 +19,18 @@ class Clock:
 
 
 def test_normalize_passkey():
-    assert normalize_passkey("  Blue-Tiger 7! ") == "blue tiger seven"
+    assert normalize_passkey("  Blue-Tiger 7! ") == "bluetigerseven"
+
+
+@pytest.mark.parametrize(
+    "heard",
+    ["Blue Tigers Singing", "Bluetigers singing", "blue-tigers, singing!", "Blue tiger's singing."],
+)
+def test_passkey_ignores_spacing_and_punctuation(tmp_path, heard):
+    # Whisper sometimes merges words ("Bluetigers") or adds punctuation.
+    path = tmp_path / "passkey.json"
+    save_passkey("BLUE TIGERS SINGING", path)
+    assert check_passkey(heard, path)
 
 
 def test_save_and_check_passkey(tmp_path):
