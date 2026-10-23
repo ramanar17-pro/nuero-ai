@@ -1,11 +1,10 @@
-"""Send an email through Gmail in Chrome, where the owner is already signed in.
+"""Send an email through Gmail in the browser, typed visibly like a person would.
 
-Opens Gmail's compose window with subject and body filled in, types the recipient's name into
-To (Gmail searches contacts and past emails), picks the top suggestion and presses Ctrl+Enter.
+Opens an empty compose window, types the recipient (Gmail suggests the contact; Enter picks it),
+Tab to Subject, Tab to the message, then Ctrl+Enter (Gmail's Send shortcut).
 """
 import re
 import time
-import urllib.parse
 
 import pyautogui
 import pyperclip
@@ -13,50 +12,74 @@ import win32gui
 
 from nuero.actions import web
 
-COMPOSE = "https://mail.google.com/mail/"
-_ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+COMPOSE_URL = "https://mail.google.com/mail/?view=cm&fs=1&tf=1"
+TYPING_INTERVAL = 0.04  # seconds per letter: fast, but you can watch it type
+_PLAIN = re.compile(r"[\x20-\x7e]+")  # characters the keyboard can type directly
 
 
-def compose_url(to: str, subject: str, body: str) -> str:
-    params = {"view": "cm", "fs": "1", "tf": "1", "su": subject, "body": body}
-    if _ADDRESS.match(to.strip()):
-        params["to"] = to.strip()
-    return COMPOSE + "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v})
+def _title() -> str:
+    return win32gui.GetWindowText(win32gui.GetForegroundWindow())
 
 
-def _wait_for_gmail(timeout: float) -> bool:
+def _wait_for_compose(timeout: float) -> bool:
+    """Wait until the compose window itself is in front (an inbox tab doesn't count)."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        title = win32gui.GetWindowText(win32gui.GetForegroundWindow())
-        if "Gmail" in title or "Compose" in title:
+        if "Compose" in _title():
             return True
         time.sleep(0.3)
     return False
 
 
-def _type(text: str) -> None:
+def _wait_for_sent(timeout: float) -> bool:
+    """After sending, Gmail leaves the compose window."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if "Compose" not in _title():
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def _paste(text: str) -> None:
     pyperclip.copy(text)
     pyautogui.hotkey("ctrl", "v")
 
 
-def _press(*keys: str) -> None:
-    pyautogui.hotkey(*keys)
+def type_like_a_person(text: str, write=pyautogui.write, paste=_paste) -> None:
+    """Type letter by letter; characters the keyboard can't type (e.g. Tamil) are pasted."""
+    pos = 0
+    for match in _PLAIN.finditer(text):
+        if match.start() > pos:
+            paste(text[pos:match.start()])
+        write(match.group(), interval=TYPING_INTERVAL)
+        pos = match.end()
+    if pos < len(text):
+        paste(text[pos:])
 
 
 def send_email(to: str, subject: str = "", body: str = "", open_url=web.open_url,
-               wait_for_gmail=_wait_for_gmail, type_text=_type, press=_press, sleep=time.sleep) -> str:
+               wait_for_compose=_wait_for_compose, wait_for_sent=_wait_for_sent,
+               type_text=type_like_a_person, press=pyautogui.hotkey, sleep=time.sleep) -> str:
     to = to.strip()
     if not to:
         return "Who should I send it to?"
-    open_url(compose_url(to, subject, body))
-    if not wait_for_gmail(20):
-        return "Gmail didn't open. Make sure Chrome is signed in to Gmail."
+    open_url(COMPOSE_URL)
+    if not wait_for_compose(25):
+        return "Gmail's compose window didn't open. Make sure you're signed in to Gmail in Edge."
     sleep(2.5)  # let the compose box finish loading; the cursor starts in "To"
-    if not _ADDRESS.match(to):
-        type_text(to)
-        sleep(2.0)  # Gmail searches contacts and past emails
-        press("enter")
-        sleep(0.5)
+    type_text(to)
+    sleep(2.5)  # Gmail searches contacts and past emails
+    press("enter")
+    sleep(0.5)
+    press("tab")
+    if subject:
+        type_text(subject)
+    press("tab")
+    sleep(0.3)
+    type_text(body)
+    sleep(0.5)
     press("ctrl", "enter")
-    sleep(2.0)
-    return f"I've sent the email to {to}."
+    if not wait_for_sent(10):
+        return f"I typed the email and pressed Send, but I couldn't confirm it went to {to}. Please check Gmail."
+    return f"Sent the email to {to}."

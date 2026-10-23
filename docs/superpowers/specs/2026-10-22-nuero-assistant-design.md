@@ -307,3 +307,13 @@ slow and misheard often (log examples: "and you're done off." for "turn off").
 - Tray options require the owner's admin password (hash in `admin.json`, git-ignored).
 - Cost: free tier, no billing on the account; when a daily limit is hit Nuero stops
   answering until the reset (midnight Pacific), it never charges.
+
+### 14.1 Later additions (2026-10-23)
+- Browser: Edge first (the owner's default, where Gmail is signed in), Chrome as fallback.
+- `close_app` (WM_CLOSE, never desktop/taskbar) and `close_website` (Ctrl+Tab through browser tabs, Ctrl+W on the match).
+- `send_email`: opens an empty Gmail compose window and types To (Enter picks Gmail's contact
+  suggestion), Tab, Subject, Tab, message, then Ctrl+Enter; success = the compose window closes.
+  Real test to the owner's own address: every field landed correctly and the window closed after Send.
+  Live reads the email back and sends only after "yes".
+- Live voice fixed to Charon; Nuero addresses the owner as "sir" and sometimes "Mr Ramanar".
+- Different voice mid-conversation (2+ s of speech, checked before acting/answering) → passkey.

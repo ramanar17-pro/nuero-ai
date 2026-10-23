@@ -7,24 +7,19 @@ def params(url):
     return {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
 
 
-def test_compose_url_fills_subject_and_body():
-    p = params(gmail.compose_url("Manikandan ST", "Meeting", "See you at 5 & bring the notes."))
+def test_compose_opens_empty_so_everything_is_typed_visibly():
+    p = params(gmail.COMPOSE_URL)
     assert p["view"] == "cm"
-    assert p["su"] == "Meeting"
-    assert p["body"] == "See you at 5 & bring the notes."
-    assert "to" not in p  # a name is typed into To so Gmail can search contacts
+    assert "su" not in p and "body" not in p and "to" not in p
 
 
-def test_compose_url_uses_an_address_directly():
-    assert params(gmail.compose_url("mani.st@gmail.com", "", "Hi"))["to"] == "mani.st@gmail.com"
-
-
-def run(to, subject="", body="Hello", window_opens=True):
+def run(to, subject="Meeting", body="See you at 5.", opens=True, closes=True):
     steps = []
     reply = gmail.send_email(
         to, subject, body,
-        open_url=lambda url: steps.append(("open", params(url).get("su"), params(url).get("to"))),
-        wait_for_gmail=lambda timeout: window_opens,
+        open_url=lambda url: steps.append(("open",)),
+        wait_for_compose=lambda timeout: opens,
+        wait_for_sent=lambda timeout: closes,
         type_text=lambda text: steps.append(("type", text)),
         press=lambda *keys: steps.append(("press",) + keys),
         sleep=lambda s: None,
@@ -32,29 +27,47 @@ def run(to, subject="", body="Hello", window_opens=True):
     return reply, steps
 
 
-def test_send_to_a_name_searches_contacts_then_sends():
-    reply, steps = run("Manikandan ST", subject="Meeting")
+def test_types_every_field_then_sends():
+    reply, steps = run("Manikandan ST")
     assert steps == [
-        ("open", "Meeting", None),
+        ("open",),
         ("type", "Manikandan ST"),
-        ("press", "enter"),        # pick Gmail's top suggestion
-        ("press", "ctrl", "enter"),  # Gmail's send shortcut
+        ("press", "enter"),          # pick Gmail's contact suggestion
+        ("press", "tab"),
+        ("type", "Meeting"),
+        ("press", "tab"),
+        ("type", "See you at 5."),
+        ("press", "ctrl", "enter"),  # Gmail's Send shortcut
     ]
-    assert reply == "I've sent the email to Manikandan ST."
+    assert reply == "Sent the email to Manikandan ST."
 
 
-def test_send_to_an_address_skips_the_search():
-    reply, steps = run("mani.st@gmail.com")
-    assert steps == [("open", None, "mani.st@gmail.com"), ("press", "ctrl", "enter")]
+def test_empty_subject_is_skipped_but_message_still_typed():
+    reply, steps = run("mani.st@gmail.com", subject="")
+    assert ("type", "") not in steps
+    assert steps[-2] == ("type", "See you at 5.")
 
 
-def test_nothing_is_pressed_if_gmail_does_not_open():
-    reply, steps = run("Manikandan ST", window_opens=False)
-    assert [s[0] for s in steps] == ["open"]
-    assert "signed in to Gmail" in reply
+def test_nothing_typed_if_compose_does_not_open():
+    reply, steps = run("Manikandan ST", opens=False)
+    assert steps == [("open",)]
+    assert "signed in" in reply
+
+
+def test_says_so_if_sending_cannot_be_confirmed():
+    reply, steps = run("Manikandan ST", closes=False)
+    assert steps[-1] == ("press", "ctrl", "enter")
+    assert "couldn't confirm" in reply
 
 
 def test_needs_a_recipient():
     reply, steps = run("  ")
     assert steps == []
     assert "Who" in reply
+
+
+def test_typing_splits_plain_text_from_special_characters():
+    typed, pasted = [], []
+    gmail.type_like_a_person("Hi ரமணர் ok", write=lambda t, interval: typed.append(t), paste=pasted.append)
+    assert typed == ["Hi ", " ok"]
+    assert pasted == ["ரமணர்"]
