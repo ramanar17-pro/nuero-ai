@@ -1,0 +1,138 @@
+"""The fixed list of actions the AI may use, and the dispatcher that runs them."""
+import logging
+from dataclasses import dataclass
+from typing import Callable
+
+from nuero.actions import apps, files, system, web, writing
+from nuero.errors import MicrophoneError, OfflineError
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class ActionContext:
+    say: Callable[[str], None]
+    listen: Callable[[], str]
+    target_window: int | None
+    answer: Callable[[str], str]
+
+
+def _string(description: str) -> dict:
+    return {"type": "STRING", "description": description}
+
+
+DECLARATIONS = [
+    {
+        "name": "open_app",
+        "description": "Open an installed Windows app by name.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"name": _string("Full app name, e.g. 'Google Chrome', 'Visual Studio Code', 'Notepad'.")},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "google_search",
+        "description": "Search Google in Chrome and show the results.",
+        "parameters": {"type": "OBJECT", "properties": {"query": _string("What to search for.")}, "required": ["query"]},
+    },
+    {
+        "name": "open_website",
+        "description": "Open a website in Chrome.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"url": _string("Full URL starting with https://, e.g. https://mail.google.com")},
+            "required": ["url"],
+        },
+    },
+    {
+        "name": "play_youtube",
+        "description": "Find a song or video on YouTube and play it.",
+        "parameters": {"type": "OBJECT", "properties": {"query": _string("Song or video to play.")}, "required": ["query"]},
+    },
+    {
+        "name": "set_volume",
+        "description": "Change the system volume. Give either level or change.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "level": {"type": "INTEGER", "description": "Volume from 0 to 100."},
+                "change": {"type": "STRING", "enum": ["up", "down", "mute", "unmute"]},
+            },
+        },
+    },
+    {
+        "name": "set_brightness",
+        "description": "Change the screen brightness. Give either level or change.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "level": {"type": "INTEGER", "description": "Brightness from 0 to 100."},
+                "change": {"type": "STRING", "enum": ["up", "down"]},
+            },
+        },
+    },
+    {
+        "name": "shutdown",
+        "description": "Shut down the laptop. Nuero asks the owner to confirm first.",
+    },
+    {
+        "name": "write_text",
+        "description": "Write text (an email, message, note or paragraph) and type it into the window the owner is using.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"text": _string("The complete finished text to type.")},
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "open_folder",
+        "description": "Open a standard folder in File Explorer.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"name": _string("One of Desktop, Documents, Downloads, Pictures, Music, Videos.")},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "find_file",
+        "description": "Find a file by name in Desktop, Documents and Downloads, and open it.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"name": _string("Words from the file name, e.g. 'resume'.")},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "answer_question",
+        "description": "Answer a question out loud, looking up live facts (news, sports, weather, prices) on Google when needed.",
+        "parameters": {"type": "OBJECT", "properties": {"question": _string("The owner's question.")}, "required": ["question"]},
+    },
+]
+
+HANDLERS: dict[str, Callable[[dict, ActionContext], str]] = {
+    "open_app": lambda a, ctx: apps.open_app(a["name"]),
+    "google_search": lambda a, ctx: web.google_search(a["query"]),
+    "open_website": lambda a, ctx: web.open_website(a["url"]),
+    "play_youtube": lambda a, ctx: web.play_youtube(a["query"]),
+    "set_volume": lambda a, ctx: system.set_volume(a.get("level"), a.get("change")),
+    "set_brightness": lambda a, ctx: system.set_brightness(a.get("level"), a.get("change")),
+    "shutdown": lambda a, ctx: system.shutdown(ctx.say, ctx.listen),
+    "write_text": lambda a, ctx: writing.write_text(a["text"], ctx.target_window),
+    "open_folder": lambda a, ctx: files.open_folder(a["name"]),
+    "find_file": lambda a, ctx: files.find_file(a["name"]),
+    "answer_question": lambda a, ctx: ctx.answer(a["question"]),
+}
+
+
+def dispatch(name: str, args: dict | None, ctx: ActionContext) -> str:
+    handler = HANDLERS.get(name)
+    if handler is None:
+        return "Sorry, I can't do that yet."
+    try:
+        return handler(args or {}, ctx)
+    except (OfflineError, MicrophoneError):
+        raise
+    except Exception:
+        log.exception("Action %s failed", name)
+        return f"Sorry, something went wrong while trying to {name.replace('_', ' ')}."
