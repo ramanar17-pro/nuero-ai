@@ -1,0 +1,32 @@
+import json
+
+from nuero.config import Settings, load_api_key, load_settings, save_api_key
+
+
+def test_missing_settings_file_gives_defaults(tmp_path):
+    assert load_settings(tmp_path / "nope.json") == Settings()
+
+
+def test_settings_file_overrides_and_ignores_unknown(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"voice": "en-GB-SoniaNeural", "orb_size": 90, "bogus": 1}),
+        encoding="utf-8",
+    )
+    settings = load_settings(path)
+    assert settings.voice == "en-GB-SoniaNeural"
+    assert settings.orb_size == 90
+    assert settings.gemini_model == "gemini-2.5-flash"
+
+
+def test_api_key_round_trip(tmp_path):
+    env = tmp_path / ".env"
+    save_api_key("  abc123 ", env)
+    assert load_api_key(env) == "abc123"
+
+
+def test_missing_or_blank_api_key_is_none(tmp_path):
+    env = tmp_path / ".env"
+    assert load_api_key(env) is None
+    env.write_text("GEMINI_API_KEY=\n", encoding="utf-8")
+    assert load_api_key(env) is None

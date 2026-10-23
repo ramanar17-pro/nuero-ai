@@ -1,0 +1,38 @@
+"""Loads owner settings (settings.json) and the secret API key (.env)."""
+import json
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@dataclass
+class Settings:
+    voice: str = "en-US-AriaNeural"
+    gemini_model: str = "gemini-2.5-flash"
+    orb_size: int = 110
+    orb_margin: int = 16
+    voice_match_threshold: float = 0.80
+    listen_start_timeout_s: float = 5
+    listen_max_s: float = 15
+
+
+def load_settings(path: Path = ROOT / "settings.json") -> Settings:
+    if not path.exists():
+        return Settings()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    known = {f.name for f in fields(Settings)}
+    return Settings(**{k: v for k, v in data.items() if k in known})
+
+
+def load_api_key(path: Path = ROOT / ".env") -> str | None:
+    if not path.exists():
+        return None
+    key = dotenv_values(path).get("GEMINI_API_KEY") or ""
+    return key.strip() or None
+
+
+def save_api_key(key: str, path: Path = ROOT / ".env") -> None:
+    path.write_text(f"GEMINI_API_KEY={key.strip()}\n", encoding="utf-8")
