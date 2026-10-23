@@ -16,6 +16,15 @@ def test_installer_command_falls_back_to_current_python(tmp_path):
     assert command[0] == str(tmp_path / "pythonw.exe")
 
 
+def test_only_one_nuero_can_run(tmp_path):
+    lock_path = tmp_path / "nuero.lock"
+    first = main.acquire_single_instance(lock_path)
+    assert first is not None
+    assert main.acquire_single_instance(lock_path) is None
+    first.unlock()
+    assert main.acquire_single_instance(lock_path) is not None
+
+
 def test_allow_ctrl_c_restores_default_interrupt():
     import signal
 

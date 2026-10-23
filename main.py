@@ -7,13 +7,14 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QLockFile, QObject, Signal
 from PySide6.QtWidgets import QApplication
 
 from nuero.config import ROOT, load_api_key, load_settings
 
 LOGO = ROOT / "assets" / "nuero_logo.png"
 VOSK_DIR = ROOT / "assets" / "models" / "vosk-small"
+LOCK_FILE = ROOT / "nuero.lock"
 SETUP_NEEDED = "Nuero isn't set up yet — run install.py"
 
 
@@ -30,6 +31,17 @@ def setup_logging(path: Path = ROOT / "nuero.log") -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(logging.INFO)
+
+
+def acquire_single_instance(path: Path = LOCK_FILE) -> QLockFile | None:
+    """Return a held lock, or None if another Nuero is already running.
+
+    Two copies would both hear "Hey Nuero" and both answer (two voices).
+    A lock left by a crashed Nuero is cleared automatically because its process is gone.
+    """
+    lock = QLockFile(str(path))
+    lock.setStaleLockTime(0)
+    return lock if lock.tryLock(0) else None
 
 
 def allow_ctrl_c() -> None:
@@ -75,6 +87,11 @@ def main() -> int:
     setup_logging()
     allow_ctrl_c()
     log = logging.getLogger("nuero")
+    instance_lock = acquire_single_instance()
+    if instance_lock is None:
+        log.info("Nuero is already running; this copy exits")
+        print("Nuero is already running (look for its icon near the clock).")
+        return 0
     settings = load_settings()
 
     app = QApplication(sys.argv)
