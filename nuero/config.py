@@ -14,7 +14,7 @@ class Settings:
     gemini_model: str = "gemini-3.5-flash"
     orb_size: int = 110
     orb_margin: int = 16
-    voice_match_threshold: float = 0.70
+    voice_match_threshold: float = 0.62
     listen_start_timeout_s: float = 5
     listen_max_s: float = 15
 

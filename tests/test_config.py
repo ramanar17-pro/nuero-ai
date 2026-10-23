@@ -17,8 +17,8 @@ def test_settings_file_overrides_and_ignores_unknown(tmp_path):
     assert settings.voice == "en-GB-SoniaNeural"
     assert settings.orb_size == 90
     assert settings.gemini_model == "gemini-3.5-flash"
-    # Owner's real scores on the laptop mic were 0.73-0.85.
-    assert settings.voice_match_threshold == 0.70
+    # Owner's real scores on the laptop mic: 0.53-0.85 (typically ~0.68); other voices: 0.41-0.61.
+    assert settings.voice_match_threshold == 0.62
 
 
 def test_api_key_round_trip(tmp_path):

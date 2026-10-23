@@ -139,7 +139,7 @@ knows the order of steps.
 - **Enrollment** (install.py or tray "Re-train my voice"): owner reads 10 provided sentences.
   The average Resemblyzer embedding is saved to `voiceprint.npy`.
 - **Check:** embedding of the command audio vs. voiceprint, cosine similarity.
-  - `≥ voice_match_threshold` (default **0.70**, in settings; owner's real laptop-mic scores were 0.73–0.85) → owner, continue.
+  - `≥ voice_match_threshold` (default **0.62**, in settings; owner's real laptop-mic scores 0.53–0.85, typically ~0.68; other voices tested 0.41–0.61) → owner, continue.
   - Otherwise → Nuero says *"I'm not sure it's you. Say your passkey."* and records one
     reply. This applies to everyone who isn't a clear match (owner's choice: strangers may
     use Nuero if they know the passkey).
@@ -198,7 +198,7 @@ Every action returns a short sentence for Nuero to speak.
   "gemini_model": "gemini-3.5-flash",
   "orb_size": 110,
   "orb_margin": 16,
-  "voice_match_threshold": 0.70,
+  "voice_match_threshold": 0.62,
   "listen_start_timeout_s": 5,
   "listen_max_s": 15
 }
