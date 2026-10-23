@@ -85,17 +85,22 @@ class FakeSpeaker:
 
 
 class FakeLive:
-    def __init__(self, outcome="idle"):
+    def __init__(self, outcome="idle", passkey_ok=False):
         self.outcome = outcome
+        self.passkey_ok = passkey_ok  # result when Live asks for the passkey
         self.started_with = []
+        self.verifiers = []
         self.run_action = None
+        self.verified = True
 
     def factory(self, run_action):
         self.run_action = run_action
         return self
 
-    def run(self, first_audio):
+    def run(self, first_audio, verify=None):
         self.started_with.append(first_audio)
+        self.verifiers.append(verify)
+        self.verified = verify is None or self.passkey_ok
         return self.outcome
 
 
@@ -158,12 +163,33 @@ def test_live_unavailable_falls_back_to_the_old_path():
     assert parts.speaker.said == ["Opening Downloads."]
 
 
-def test_live_not_started_for_a_stranger_without_passkey():
+def test_owner_voice_starts_live_without_passkey():
     live = FakeLive()
-    ears = FakeEars(heard=[Heard("red tiger", b"pk")])
-    pipeline, parts = build(ears=ears, lock=FakeLock(owner=False, passkey=["wrong"]), live=live)
+    pipeline, parts = build(live=live)
     pipeline.run_once()
-    assert live.started_with == []
+    assert live.verifiers == [None]
+
+
+def test_unknown_voice_gets_passkey_from_live_not_the_old_voice():
+    lock = FakeLock(owner=False, passkey=["ok"])
+    live = FakeLive(passkey_ok=True)
+    pipeline, parts = build(lock=lock, live=live, clock=Clock())
+    pipeline.run_once()
+    assert parts.speaker.said == []  # the old voice says nothing
+    verify = live.verifiers[0]
+    assert verify is not None and verify("blue tigers singing") == "ok"
+    pipeline.run_once()
+    assert live.verifiers[1] is None  # session started: no passkey second time
+
+
+def test_wrong_passkey_in_live_does_not_start_a_session():
+    lock = FakeLock(owner=False)
+    live = FakeLive(passkey_ok=False)
+    pipeline, parts = build(lock=lock, live=live, clock=Clock())
+    pipeline.run_once()
+    pipeline.run_once()
+    assert all(v is not None for v in live.verifiers)
+    assert parts.speaker.said == []
 
 
 def test_live_actions_use_the_saved_window():

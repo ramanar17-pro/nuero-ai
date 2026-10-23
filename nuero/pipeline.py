@@ -94,16 +94,22 @@ class Pipeline:
     def _handle(self, wake_audio: bytes, target) -> None:
         if self._live_factory is None:
             return self._handle_classic(wake_audio, target)
-        if not self._verified(wake_audio):
-            return
+        if self._clock() < self._session_until:
+            log.info("Voice check skipped: session active")
+            owner = True
+        else:
+            owner = self._lock.is_owner(wake_audio)
+        # Not recognised: Live itself asks for the passkey (same voice), and blocks actions until it's right.
         conversation = self._live_factory(lambda name, args: self._run_live_action(name, args, target))
-        outcome = conversation.run(wake_audio)
+        outcome = conversation.run(wake_audio, verify=None if owner else self._lock.try_passkey)
         log.info("Live conversation ended: %s", outcome)
-        if outcome == "turn_off":
-            self._turn_off()
-        elif outcome == "unavailable":
+        if outcome == "unavailable":
             log.warning("Gemini Live unavailable; using the classic path")
             self._handle_classic(wake_audio, target)
+        elif not conversation.verified:
+            return
+        elif outcome == "turn_off":
+            self._turn_off()
         else:
             self._session_until = self._clock() + SESSION_IDLE_SECONDS
 

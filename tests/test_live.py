@@ -24,6 +24,10 @@ class FakeSession:
         self.turns = list(turns)
         self.sent_audio = []
         self.tool_responses = []
+        self.client_texts = []
+
+    async def send_client_content(self, turns, turn_complete):
+        self.client_texts.append(turns.parts[0].text)
 
     async def send_realtime_input(self, audio):
         self.sent_audio.append(audio.data)
@@ -95,7 +99,7 @@ class Clock:
         return self.t
 
 
-def converse(turns, player=None, actions=None, error=None, idle=3):
+def converse(turns, player=None, actions=None, error=None, idle=3, verify=None):
     clock = Clock()
     session = FakeSession(turns)
     client = FakeClient(session, error)
@@ -115,9 +119,68 @@ def converse(turns, player=None, actions=None, error=None, idle=3):
         client=client, model="live-test", mic_factory=make_mic, player=player,
         run_action=run_action, emit=states.append, idle_seconds=idle, clock=clock,
     )
-    outcome = convo.run(b"WAKE")
+    outcome = convo.run(b"WAKE", verify=verify)
     return SimpleNamespace(outcome=outcome, session=session, client=client, player=player,
-                           ran=ran, states=states, mics=mics)
+                           ran=ran, states=states, mics=mics, verified=convo.verified)
+
+
+def tool_result(r, i):
+    return r.session.tool_responses[i].response["result"]
+
+
+def test_owner_conversation_is_verified_without_passkey():
+    r = converse([])
+    assert r.verified
+    assert r.session.client_texts == []
+    names = {d.name for d in r.client.configs[0].tools[0].function_declarations}
+    assert "verify_passkey" not in names
+
+
+def test_unknown_voice_is_asked_for_the_passkey_by_live():
+    r = converse([], verify=lambda phrase: "ok")
+    assert "passkey" in r.session.client_texts[0].lower()
+    names = {d.name for d in r.client.configs[0].tools[0].function_declarations}
+    assert "verify_passkey" in names
+    assert not r.verified
+
+
+def test_actions_blocked_until_passkey_is_right():
+    turns = [[
+        resp(calls=[call("open_app", name="notepad")]),
+        resp(calls=[call("verify_passkey", phrase="red tiger")]),
+        resp(calls=[call("verify_passkey", phrase="blue tigers singing")]),
+        resp(calls=[call("open_app", name="notepad")]),
+        resp(turn_complete=True),
+    ]]
+    checked = []
+
+    def verify(phrase):
+        checked.append(phrase)
+        return "ok" if phrase == "blue tigers singing" else "wrong"
+
+    r = converse(turns, verify=verify)
+    assert checked == ["red tiger", "blue tigers singing"]
+    assert r.ran == [("open_app", {"name": "notepad"})]  # only the call after the right passkey
+    assert "passkey" in tool_result(r, 0).lower()  # blocked
+    assert "wrong" in tool_result(r, 1).lower()
+    assert r.verified
+
+
+def test_passkey_is_never_written_to_the_log(caplog):
+    turns = [[resp(heard="blue tigers singing"), resp(calls=[call("verify_passkey", phrase="blue tigers singing")]),
+              resp(turn_complete=True)],
+             [resp(heard="open notepad"), resp(turn_complete=True)]]
+    with caplog.at_level("INFO", logger="nuero.live"):
+        converse(turns, verify=lambda phrase: "ok")
+    assert "blue tigers" not in caplog.text
+    assert "open notepad" in caplog.text  # after verification, commands are logged again
+
+
+def test_lockout_ends_the_conversation():
+    turns = [[resp(calls=[call("verify_passkey", phrase="nope")]), resp(data=b"LOCKED"), resp(turn_complete=True)]]
+    r = converse(turns, verify=lambda phrase: "locked", idle=1000)
+    assert r.outcome == "locked"
+    assert not r.verified
 
 
 def test_tools_offered_to_live():
