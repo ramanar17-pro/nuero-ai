@@ -13,7 +13,12 @@ MAX_BUFFER_BYTES = SAMPLE_RATE * 2 * 20  # 20 seconds of 16-bit mono
 GRAMMAR = ["hey neuro", "hey nero", "[unk]"]
 
 _WAKE_IN_RESULT = re.compile(r"\bhey (neuro|nero)\b")
-_WAKE_PREFIX = re.compile(r"\b(hey|hi|hay|a)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru)\b[\s,.!?]*", re.I)
+# Includes Whisper's real misspellings of "Nuero" ("new arrow", "Nwiro").
+_WAKE_PREFIX = re.compile(
+    r"\b(hey|hi|hay|a)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru|nuro|nwiro|newro|new arrow)\b[\s,.!?]*",
+    re.I,
+)
+_GREETINGS = {"hey", "hi", "hay", "okay"}
 
 
 def is_wake(result_text: str) -> bool:
@@ -25,7 +30,11 @@ def strip_wake(transcript: str) -> str:
     match = _WAKE_PREFIX.search(transcript)
     if match:
         return transcript[match.end():].strip()
-    return "" if len(transcript.split()) <= 2 else transcript.strip()
+    words = re.sub(r"[^a-z0-9 ]", " ", transcript.lower()).split()
+    # Just the wake word, misheard ("Hello", "Hey there."): no command in it.
+    if len(words) <= 1 or (words[0] in _GREETINGS and len(words) <= 3):
+        return ""
+    return transcript.strip()
 
 
 def detect(chunks: Iterable[bytes], recognizer, should_stop: Callable[[], bool]) -> bytes | None:

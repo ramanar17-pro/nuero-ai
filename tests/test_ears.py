@@ -37,9 +37,11 @@ class FakeTranscriber:
     def __init__(self, text="open downloads"):
         self.text = text
         self.received = []
+        self.hints = []
 
-    def __call__(self, raw):
+    def __call__(self, raw, hint=None):
         self.received.append(raw)
+        self.hints.append(hint)
         return self.text
 
 
@@ -102,6 +104,17 @@ def test_whisper_transcriber_joins_segments_and_scales_audio():
     np.testing.assert_allclose(audio, [0.5, -0.5])
     assert options["language"] == "en"
     assert options["vad_filter"] is True
+    assert options["initial_prompt"] is None
+
+
+def test_name_hint_only_for_the_wake_recording():
+    # The hint fixes "Hey new arrow" but hurt the passkey ("more tigers singing"),
+    # so only the recording that starts with "Hey Nuero" gets it.
+    transcriber = FakeTranscriber()
+    ears = make_ears(FakeRecognizer(), transcriber)
+    ears.transcribe(b"\x00\x00")
+    ears.listen()
+    assert transcriber.hints == ["Hey Nuero,", None]
 
 
 def test_whisper_transcriber_loads_model_once():

@@ -9,6 +9,9 @@ from nuero.errors import MicrophoneError
 
 SAMPLE_RATE = 16000
 WHISPER_MODEL = "base.en"
+# Without it Whisper writes "Nuero" as "new arrow", "Nwiro", ... Only used for the wake
+# recording: on a passkey it turned "Blue tigers" into "more tigers".
+NAME_HINT = "Hey Nuero,"
 
 
 @dataclass
@@ -31,11 +34,13 @@ class WhisperTranscriber:
         self._model = None
         self._lock = threading.Lock()
 
-    def __call__(self, raw: bytes) -> str:
+    def __call__(self, raw: bytes, hint: str | None = None) -> str:
         if not raw:
             return ""
         audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-        segments, _ = self._get_model().transcribe(audio, language="en", beam_size=1, vad_filter=True)
+        segments, _ = self._get_model().transcribe(
+            audio, language="en", beam_size=1, vad_filter=True, initial_prompt=hint
+        )
         return " ".join(s.text.strip() for s in segments).strip()
 
     def warm_up(self) -> None:
@@ -76,7 +81,8 @@ class Ears:
         return Heard(text, raw) if text else None
 
     def transcribe(self, raw: bytes) -> str:
-        return self._transcriber(raw)
+        """For the wake recording, which starts with "Hey Nuero"."""
+        return self._transcriber(raw, hint=NAME_HINT)
 
     def warm_up(self) -> None:
         self._transcriber.warm_up()

@@ -52,6 +52,14 @@ def test_is_wake(text, expected):
         ("Hey Nuero play believer on YouTube", "play believer on YouTube"),
         ("hello", ""),
         ("open my downloads folder please", "open my downloads folder please"),
+        # Real Whisper spellings of "Nuero"
+        ("Hey new arrow, turn off.", "turn off."),
+        ("Hey Nwiro, turn off.", "turn off."),
+        # With the name hint, Whisper may drop the wake phrase entirely
+        ("Open Notepad.", "Open Notepad."),
+        ("Volume 30.", "Volume 30."),
+        # The wake word alone, misheard
+        ("Hey there.", ""),
     ],
 )
 def test_strip_wake(transcript, expected):
