@@ -1,0 +1,58 @@
+import json
+
+import pytest
+
+from nuero.wake import detect, is_wake, strip_wake
+
+
+class FakeRecognizer:
+    """Each AcceptWaveform call returns a final result if the next scripted entry is text."""
+
+    def __init__(self, results):
+        self.results = list(results)
+        self.current = None
+
+    def AcceptWaveform(self, chunk):
+        self.current = self.results.pop(0)
+        return self.current is not None
+
+    def Result(self):
+        return json.dumps({"text": self.current})
+
+
+def test_detect_returns_audio_of_the_wake_utterance():
+    chunks = [b"aaaa", b"bbbb", b"cccc", b"dddd"]
+    recognizer = FakeRecognizer([None, "the", None, "hey neuro"])
+    assert detect(chunks, recognizer, lambda: False) == b"ccccdddd"
+
+
+def test_detect_stops_when_asked():
+    recognizer = FakeRecognizer(["hey neuro"])
+    assert detect([b"aaaa"], recognizer, lambda: True) is None
+
+
+def test_detect_returns_none_when_audio_ends():
+    recognizer = FakeRecognizer([None, "hello"])
+    assert detect([b"aaaa", b"bbbb"], recognizer, lambda: False) is None
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [("hey neuro", True), ("[unk] hey nero", True), ("hey", False), ("", False), ("neuro", False)],
+)
+def test_is_wake(text, expected):
+    assert is_wake(text) is expected
+
+
+@pytest.mark.parametrize(
+    "transcript, expected",
+    [
+        ("Hey Nero, open Downloads", "open Downloads"),
+        ("hey neuro", ""),
+        ("Hey Nuero play believer on YouTube", "play believer on YouTube"),
+        ("hello", ""),
+        ("open my downloads folder please", "open my downloads folder please"),
+    ],
+)
+def test_strip_wake(transcript, expected):
+    assert strip_wake(transcript) == expected

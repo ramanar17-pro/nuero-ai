@@ -1,0 +1,76 @@
+"""Listens offline for "Hey Nuero" and returns the audio of that utterance."""
+import json
+import re
+from pathlib import Path
+from typing import Callable, Iterable
+
+from nuero.errors import MicrophoneError
+
+SAMPLE_RATE = 16000
+CHUNK_FRAMES = 4000
+MAX_BUFFER_BYTES = SAMPLE_RATE * 2 * 20  # 20 seconds of 16-bit mono
+# "nuero" is not in Vosk's vocabulary; these sound the same.
+GRAMMAR = ["hey neuro", "hey nero", "[unk]"]
+
+_WAKE_IN_RESULT = re.compile(r"\bhey (neuro|nero)\b")
+_WAKE_PREFIX = re.compile(r"\b(hey|hi|hay|a)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru)\b[\s,.!?]*", re.I)
+
+
+def is_wake(result_text: str) -> bool:
+    return bool(_WAKE_IN_RESULT.search(result_text.lower()))
+
+
+def strip_wake(transcript: str) -> str:
+    """Remove the wake phrase so only the command is left."""
+    match = _WAKE_PREFIX.search(transcript)
+    if match:
+        return transcript[match.end():].strip()
+    return "" if len(transcript.split()) <= 2 else transcript.strip()
+
+
+def detect(chunks: Iterable[bytes], recognizer, should_stop: Callable[[], bool]) -> bytes | None:
+    buffer = bytearray()
+    for chunk in chunks:
+        if should_stop():
+            return None
+        buffer += chunk
+        if len(buffer) > MAX_BUFFER_BYTES:
+            del buffer[: len(buffer) - MAX_BUFFER_BYTES]
+        if recognizer.AcceptWaveform(chunk):
+            text = json.loads(recognizer.Result()).get("text", "")
+            if is_wake(text):
+                return bytes(buffer)
+            buffer.clear()
+    return None
+
+
+class WakeListener:
+    def __init__(self, model_dir: Path):
+        from vosk import Model, SetLogLevel
+
+        SetLogLevel(-1)
+        self._model = Model(str(model_dir))
+
+    def wait(self, should_stop: Callable[[], bool] = lambda: False) -> bytes | None:
+        """Block until the wake phrase is heard. The mic is released when this returns."""
+        import pyaudio
+        from vosk import KaldiRecognizer
+
+        recognizer = KaldiRecognizer(self._model, SAMPLE_RATE, json.dumps(GRAMMAR))
+        audio = pyaudio.PyAudio()
+        try:
+            try:
+                stream = audio.open(
+                    format=pyaudio.paInt16, channels=1, rate=SAMPLE_RATE,
+                    input=True, frames_per_buffer=CHUNK_FRAMES,
+                )
+            except OSError as e:
+                raise MicrophoneError(str(e)) from e
+            try:
+                chunks = iter(lambda: stream.read(CHUNK_FRAMES, exception_on_overflow=False), None)
+                return detect(chunks, recognizer, should_stop)
+            finally:
+                stream.stop_stream()
+                stream.close()
+        finally:
+            audio.terminate()
