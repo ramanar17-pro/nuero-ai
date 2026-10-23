@@ -41,6 +41,40 @@ def test_save_and_check_passkey(tmp_path):
     assert "blue" not in path.read_text()
 
 
+@pytest.mark.parametrize(
+    "heard",
+    [
+        "My passkey is blue tigers singing.",
+        "Hey Nuero, blue tigers singing.",
+        "It's blue tigers singing, okay?",
+        "Bluetigers singing",
+    ],
+)
+def test_passkey_found_inside_a_longer_sentence(tmp_path, heard):
+    # Live passes on everything the owner said, not just the passkey words.
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tigers singing", path)
+    assert check_passkey(heard, path)
+
+
+@pytest.mark.parametrize("heard", ["blue tigers", "my passkey is red tigers singing", "singing tigers blue"])
+def test_wrong_or_partial_passkey_still_rejected(tmp_path, heard):
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tigers singing", path)
+    assert not check_passkey(heard, path)
+
+
+def test_old_passkey_files_still_work(tmp_path):
+    import json
+
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tigers singing", path)
+    data = json.loads(path.read_text())
+    del data["letters"]
+    path.write_text(json.dumps(data))
+    assert check_passkey("Blue tigers singing.", path)
+
+
 def test_check_passkey_missing_file(tmp_path):
     assert not check_passkey("anything", tmp_path / "none.json")
 

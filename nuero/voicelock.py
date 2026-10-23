@@ -33,17 +33,42 @@ def hash_passkey(text: str, salt: bytes) -> bytes:
 
 def save_passkey(text: str, path: Path) -> None:
     salt = os.urandom(16)
-    data = {"salt": salt.hex(), "hash": hash_passkey(text, salt).hex()}
+    # "letters" (length only) lets check_passkey find the passkey inside a longer sentence quickly.
+    data = {"salt": salt.hex(), "hash": hash_passkey(text, salt).hex(), "letters": len(normalize_passkey(text))}
     Path(path).write_text(json.dumps(data), encoding="utf-8")
 
 
+def _words(text: str) -> list[str]:
+    text = re.sub(r"\d", lambda m: f" {_DIGIT_WORDS[m.group()]} ", text.lower())
+    return re.findall(r"[a-z]+", text.replace("'", ""))
+
+
 def check_passkey(spoken: str, path: Path) -> bool:
+    """True if the passkey was said, alone or inside a sentence ("my passkey is ...")."""
     path = Path(path)
     if not path.exists():
         return False
     data = json.loads(path.read_text(encoding="utf-8"))
-    expected = bytes.fromhex(data["hash"])
-    return hmac.compare_digest(hash_passkey(spoken, bytes.fromhex(data["salt"])), expected)
+    salt, expected = bytes.fromhex(data["salt"]), bytes.fromhex(data["hash"])
+
+    def matches(text: str) -> bool:
+        return hmac.compare_digest(hash_passkey(text, salt), expected)
+
+    if matches(spoken):
+        return True
+    letters = data.get("letters")
+    if not letters:
+        return False
+    words = _words(spoken)
+    for start in range(len(words)):  # every run of consecutive words with the right letter count
+        total = 0
+        for end in range(start, len(words)):
+            total += len(words[end])
+            if total == letters and matches("".join(words[start:end + 1])):
+                return True
+            if total >= letters:
+                break
+    return False
 
 
 def build_voiceprint(clips, embed) -> np.ndarray:
