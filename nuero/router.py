@@ -31,6 +31,15 @@ _OPEN = re.compile(r"(?:^| )(?:open|launch|start)(?: up)? (?:the |my )?(.+?)(?: 
 _SEARCH = re.compile(r"(?:^| )(?:search(?: google)?(?: for)?|google(?: search)?(?: for)?) (.+)$")
 
 
+_TURN_OFF_MAX_WORDS = 6  # room for a misheard wake word, e.g. "Hey new arrow, turn off."
+
+
+def is_turn_off_command(text: str) -> bool:
+    """"turn off" at the very end hides the orb; "turn off the volume" is a normal command."""
+    words = re.sub(r"[^a-z ]", " ", text.lower()).split()
+    return 2 <= len(words) <= _TURN_OFF_MAX_WORDS and words[-2:] == ["turn", "off"]
+
+
 def _normalize(text: str) -> str:
     text = re.sub(r"[^a-z0-9' ]", " ", text.lower())
     text = " ".join(text.split())

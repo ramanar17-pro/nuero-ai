@@ -1,11 +1,10 @@
 """The worker loop: wake → ears → voice lock → brain → action → voice."""
 import logging
-import re
 import time
 
 from nuero.actions.registry import ActionContext, dispatch
 from nuero.errors import ApiKeyError, MicrophoneError, OfflineError
-from nuero.router import route
+from nuero.router import is_turn_off_command, route
 from nuero.wake import strip_wake
 
 log = logging.getLogger(__name__)
@@ -20,13 +19,6 @@ MIC_PROBLEM = "Nuero can't find a microphone"
 MIC_RETRY_SECONDS = 30
 TURNING_OFF = "Turning off."
 SESSION_IDLE_SECONDS = 10 * 60  # after this long without a command, check the voice again
-_TURN_OFF_MAX_WORDS = 6  # room for a misheard wake word, e.g. "Hey new arrow, turn off."
-
-
-def is_turn_off_command(text: str) -> bool:
-    """"turn off" at the very end hides the orb; "turn off the volume" is a normal command."""
-    words = re.sub(r"[^a-z ]", " ", text.lower()).split()
-    return 2 <= len(words) <= _TURN_OFF_MAX_WORDS and words[-2:] == ["turn", "off"]
 
 
 class Pipeline:
