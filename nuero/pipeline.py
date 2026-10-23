@@ -1,5 +1,6 @@
 """The worker loop: wake → ears → voice lock → brain → action → voice."""
 import logging
+import re
 import time
 
 from nuero.actions.registry import ActionContext, dispatch
@@ -16,6 +17,17 @@ LOCKED = "Locked for 5 minutes."
 KEY_PROBLEM = "Gemini API key is missing or wrong — run install.py"
 MIC_PROBLEM = "Nuero can't find a microphone"
 MIC_RETRY_SECONDS = 30
+GOING_TO_SLEEP = "Going to sleep."
+
+_SLEEP_WORDS = re.compile(r"\b(go to sleep|sleep|good ?bye|bye)\b")
+_SLEEP_MAX_WORDS = 4  # "write an email saying goodbye" is a real command, not sleep
+
+
+def is_sleep_command(text: str) -> bool:
+    words = re.sub(r"[^a-z ]", " ", text.lower()).split()
+    if not words or len(words) > _SLEEP_MAX_WORDS or "play" in words:
+        return False
+    return bool(_SLEEP_WORDS.search(" ".join(words)))
 
 
 class Pipeline:
@@ -33,6 +45,7 @@ class Pipeline:
         self._sleep = sleep
         self.paused = False
         self._stopped = False
+        self._sleep_requested = False
 
     def stop(self) -> None:
         self._stopped = True
@@ -62,6 +75,7 @@ class Pipeline:
             return
         target = self._capture_window()
         self._emit("listening")
+        self._sleep_requested = False
         try:
             self._handle(wake_audio, target)
         except OfflineError:
@@ -77,7 +91,8 @@ class Pipeline:
             log.exception("Command failed")
             self._say(ERROR_MESSAGE)
         finally:
-            self._emit("hide")
+            # "hide" leaves the orb on screen; only "sleep" makes it go away.
+            self._emit("sleep" if self._sleep_requested else "hide")
 
     def _handle(self, wake_audio: bytes, target) -> None:
         text = strip_wake(self._ears.transcribe(wake_audio))
@@ -88,6 +103,10 @@ class Pipeline:
                 return
             text, audio = heard.text, heard.audio
         if not self._lock.is_owner(audio) and not self._passkey_ok():
+            return
+        if is_sleep_command(text):
+            self._say(GOING_TO_SLEEP)
+            self._sleep_requested = True
             return
         self._emit("thinking")
         decision = self._brain.decide(text)

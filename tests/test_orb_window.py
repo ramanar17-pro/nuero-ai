@@ -50,10 +50,20 @@ def test_window_shows_on_listening_and_spins_faster_when_thinking(qapp):
     orb._finish_hide()
 
 
-def test_hide_waits_then_hides(qapp):
+def test_orb_stays_on_screen_after_a_reply(qapp):
     orb = OrbWindow(110, 16)
     orb.set_state("speaking")
     orb.set_state("hide")
+    assert orb.isVisible()
+    assert orb.state == "awake"
+    assert not orb._hide_timer.isActive()
+    orb._finish_hide()
+
+
+def test_sleep_waits_then_hides(qapp):
+    orb = OrbWindow(110, 16)
+    orb.set_state("speaking")
+    orb.set_state("sleep")
     assert orb.isVisible()
     assert orb._hide_timer.isActive()
     orb._finish_hide()

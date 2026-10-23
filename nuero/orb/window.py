@@ -8,6 +8,7 @@ from nuero.orb.waves import draw_waves, pulse
 
 # Seconds per full turn: (N coin spin, waves). Waves turn counter-clockwise.
 SPEEDS = {
+    "awake": (4.0, 9.0),  # on screen between commands, until "go to sleep"
     "listening": (2.5, 6.0),
     "thinking": (1.0, 3.0),
     "speaking": (2.5, 6.0),
@@ -85,9 +86,11 @@ class OrbWindow(QWidget):
         self._fade.finished.connect(self._on_fade_finished)
 
     def set_state(self, state: str) -> None:
-        if state == "hide":
+        if state == "sleep":
             self._hide_timer.start(HIDE_DELAY_MS)
             return
+        if state == "hide":  # a command finished: stay on screen
+            state = "awake"
         self._hide_timer.stop()
         self.state = state
         fading_out = self._fade.state() == QAbstractAnimation.State.Running and self._fade.endValue() == 0.0

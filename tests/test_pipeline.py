@@ -1,10 +1,13 @@
 from types import SimpleNamespace
 
+import pytest
+
 from nuero.brain import Decision
 from nuero.ears import Heard
 from nuero.errors import ApiKeyError, MicrophoneError, OfflineError
 from nuero.pipeline import (
-    ERROR_MESSAGE, KEY_PROBLEM, LOCKED, MIC_PROBLEM, NOT_YOU, OFFLINE_MESSAGE, WRONG, Pipeline,
+    ERROR_MESSAGE, GOING_TO_SLEEP, KEY_PROBLEM, LOCKED, MIC_PROBLEM, NOT_YOU, OFFLINE_MESSAGE, WRONG,
+    Pipeline, is_sleep_command,
 )
 
 
@@ -175,6 +178,31 @@ def test_plain_reply_is_spoken():
     pipeline.run_once()
     assert parts.dispatched == []
     assert parts.speaker.said == ["Hello!"]
+
+
+def test_go_to_sleep_hides_the_orb_without_asking_gemini():
+    pipeline, parts = build(ears=FakeEars(transcript="Hey Nuero, go to sleep."))
+    pipeline.run_once()
+    assert parts.brain.texts == []
+    assert parts.speaker.said == [GOING_TO_SLEEP]
+    assert parts.states[-1] == "sleep"
+    assert "hide" not in parts.states
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("go to sleep", True),
+        ("Bye Nuero!", True),
+        ("goodbye", True),
+        ("Okay, sleep now.", True),
+        ("write an email to my teacher saying goodbye for the holidays", False),
+        ("play sleep music on YouTube", False),
+        ("open notepad", False),
+    ],
+)
+def test_is_sleep_command(text, expected):
+    assert is_sleep_command(text) is expected
 
 
 def test_paused_does_not_listen():
