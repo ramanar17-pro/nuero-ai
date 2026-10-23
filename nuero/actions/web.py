@@ -7,7 +7,10 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-CHROME_CANDIDATES = [
+# Edge first: it is the owner's default browser and where their Gmail is signed in.
+BROWSER_CANDIDATES = [
+    Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Microsoft/Edge/Application/msedge.exe",
+    Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Microsoft/Edge/Application/msedge.exe",
     Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Google/Chrome/Application/chrome.exe",
     Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Google/Chrome/Application/chrome.exe",
     Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe",
@@ -19,17 +22,17 @@ _USER_AGENT = (
 )
 
 
-def find_chrome(candidates: list[Path] | None = None) -> Path | None:
-    for path in CHROME_CANDIDATES if candidates is None else candidates:
+def find_browser(candidates: list[Path] | None = None) -> Path | None:
+    for path in BROWSER_CANDIDATES if candidates is None else candidates:
         if path.is_file():
             return path
     return None
 
 
 def open_url(url: str) -> None:
-    chrome = find_chrome()
-    if chrome:
-        subprocess.Popen([str(chrome), url])
+    browser = find_browser()
+    if browser:
+        subprocess.Popen([str(browser), url])
     else:
         webbrowser.open(url)
 

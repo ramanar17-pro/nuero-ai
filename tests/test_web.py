@@ -49,8 +49,14 @@ def test_play_youtube_falls_back_to_results(opened, monkeypatch):
     assert opened == ["https://www.youtube.com/results?search_query=believer"]
 
 
-def test_find_chrome_returns_first_existing(tmp_path):
-    chrome = tmp_path / "chrome.exe"
-    chrome.write_text("")
-    assert web.find_chrome([tmp_path / "missing.exe", chrome]) == chrome
-    assert web.find_chrome([tmp_path / "missing.exe"]) is None
+def test_find_browser_returns_first_existing(tmp_path):
+    edge = tmp_path / "msedge.exe"
+    edge.write_text("")
+    assert web.find_browser([tmp_path / "missing.exe", edge]) == edge
+    assert web.find_browser([tmp_path / "missing.exe"]) is None
+
+
+def test_edge_is_preferred_over_chrome():
+    # The owner's Gmail is signed in to Edge, their default browser.
+    names = [p.name for p in web.BROWSER_CANDIDATES]
+    assert names.index("msedge.exe") < names.index("chrome.exe")

@@ -47,6 +47,11 @@ def app_exists(name):
         # files
         ("find my resume", "find_file", {"name": "resume"}),
         ("Find the file called budget.", "find_file", {"name": "budget"}),
+        # closing
+        ("close notepad", "close_app", {"name": "notepad"}),
+        ("Close Google Chrome.", "close_app", {"name": "google chrome"}),
+        ("close youtube", "close_website", {"name": "youtube"}),
+        ("Close the Gmail tab.", "close_website", {"name": "gmail"}),
         # shutdown (still asks yes/no before doing anything)
         ("shut down the laptop", "shutdown", {}),
         ("Shutdown.", "shutdown", {}),

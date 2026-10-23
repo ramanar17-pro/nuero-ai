@@ -28,6 +28,7 @@ _BRIGHTNESS_DOWN = re.compile(r"(?:brightness down|darker|dimmer|(?:decrease|low
 _PLAY = re.compile(r"(?:^| )play (.+?)(?: on youtube)?$")
 _FIND = re.compile(r"(?:^| )find (?:my |the )?(?:file )?(?:called |named )?(.+)$")
 _OPEN = re.compile(r"(?:^| )(?:open|launch|start)(?: up)? (?:the |my )?(.+?)(?: app| application| folder)?$")
+_CLOSE = re.compile(r"(?:^| )close (?:the |my )?(.+?)(?: app| application| tab| window| website)?$")
 _SEARCH = re.compile(r"(?:^| )(?:search(?: google)?(?: for)?|google(?: search)?(?: for)?) (.+)$")
 
 
@@ -80,6 +81,9 @@ def route(text: str, app_exists=_installed) -> Decision | None:
         return _call("set_brightness", change="down")
     if m := _PLAY.search(t):
         return _call("play_youtube", query=m.group(1))
+    if m := _CLOSE.search(t):
+        target = m.group(1)
+        return _call("close_website" if target in SITES else "close_app", name=target)
     if m := _FIND.search(t):
         return _call("find_file", name=m.group(1))
     if m := _OPEN.search(t):

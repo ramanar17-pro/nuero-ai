@@ -13,8 +13,8 @@ def ctx(**overrides):
 
 def test_every_declaration_has_a_handler():
     names = [d["name"] for d in registry.DECLARATIONS]
-    assert len(names) == 12
-    assert "send_email" in names
+    assert len(names) == 14
+    assert {"send_email", "close_app", "close_website"} <= set(names)
     assert sorted(names) == sorted(registry.HANDLERS)
 
 

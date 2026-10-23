@@ -3,7 +3,7 @@ import logging
 from dataclasses import dataclass
 from typing import Callable
 
-from nuero.actions import apps, files, gmail, system, web, writing
+from nuero.actions import apps, closing, files, gmail, system, web, writing
 from nuero.errors import MicrophoneError, OfflineError
 
 log = logging.getLogger(__name__)
@@ -32,13 +32,31 @@ DECLARATIONS = [
         },
     },
     {
+        "name": "close_app",
+        "description": "Close an open Windows app, like clicking its X (it may ask to save).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"name": _string("App name, e.g. 'Notepad', 'Google Chrome', 'VS Code'.")},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "close_website",
+        "description": "Close the Chrome tab showing a website, e.g. YouTube or Gmail.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"name": _string("Website name as it appears in the tab, e.g. 'YouTube', 'Gmail'.")},
+            "required": ["name"],
+        },
+    },
+    {
         "name": "google_search",
-        "description": "Search Google in Chrome and show the results.",
+        "description": "Search Google in the browser and show the results.",
         "parameters": {"type": "OBJECT", "properties": {"query": _string("What to search for.")}, "required": ["query"]},
     },
     {
         "name": "open_website",
-        "description": "Open a website in Chrome.",
+        "description": "Open a website in the browser.",
         "parameters": {
             "type": "OBJECT",
             "properties": {"url": _string("Full URL starting with https://, e.g. https://mail.google.com")},
@@ -125,6 +143,8 @@ DECLARATIONS = [
 
 HANDLERS: dict[str, Callable[[dict, ActionContext], str]] = {
     "open_app": lambda a, ctx: apps.open_app(a["name"]),
+    "close_app": lambda a, ctx: closing.close_app(a["name"]),
+    "close_website": lambda a, ctx: closing.close_website(a["name"]),
     "google_search": lambda a, ctx: web.google_search(a["query"]),
     "open_website": lambda a, ctx: web.open_website(a["url"]),
     "play_youtube": lambda a, ctx: web.play_youtube(a["query"]),
