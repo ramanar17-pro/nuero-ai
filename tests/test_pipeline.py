@@ -6,8 +6,8 @@ from nuero.brain import Decision
 from nuero.ears import Heard
 from nuero.errors import ApiKeyError, MicrophoneError, OfflineError
 from nuero.pipeline import (
-    ERROR_MESSAGE, GOING_TO_SLEEP, KEY_PROBLEM, LOCKED, MIC_PROBLEM, NOT_YOU, OFFLINE_MESSAGE, WRONG,
-    Pipeline, is_sleep_command,
+    ERROR_MESSAGE, KEY_PROBLEM, LOCKED, MIC_PROBLEM, NOT_YOU, OFFLINE_MESSAGE, TURNING_OFF, WRONG,
+    Pipeline, is_turn_off_command,
 )
 
 
@@ -180,29 +180,38 @@ def test_plain_reply_is_spoken():
     assert parts.speaker.said == ["Hello!"]
 
 
-def test_go_to_sleep_hides_the_orb_without_asking_gemini():
-    pipeline, parts = build(ears=FakeEars(transcript="Hey Nuero, go to sleep."))
+def test_turn_off_hides_the_orb_without_asking_gemini():
+    pipeline, parts = build(ears=FakeEars(transcript="Hey Nuero, turn off."))
     pipeline.run_once()
     assert parts.brain.texts == []
-    assert parts.speaker.said == [GOING_TO_SLEEP]
+    assert parts.speaker.said == [TURNING_OFF]
     assert parts.states[-1] == "sleep"
     assert "hide" not in parts.states
+
+
+def test_turn_off_works_when_whisper_misspells_the_wake_word():
+    # Real Whisper output: "Nuero" heard as "new arrow", so the wake phrase is not stripped.
+    pipeline, parts = build(ears=FakeEars(transcript="Hey new arrow, turn off."))
+    pipeline.run_once()
+    assert parts.brain.texts == []
+    assert parts.states[-1] == "sleep"
 
 
 @pytest.mark.parametrize(
     "text, expected",
     [
-        ("go to sleep", True),
-        ("Bye Nuero!", True),
-        ("goodbye", True),
-        ("Okay, sleep now.", True),
-        ("write an email to my teacher saying goodbye for the holidays", False),
-        ("play sleep music on YouTube", False),
+        ("turn off", True),
+        ("Turn off.", True),
+        ("Hey new arrow, turn off.", True),
+        ("Nuero turn off", True),
+        ("turn off the volume", False),
+        ("turn off wifi", False),
         ("open notepad", False),
+        ("write an email saying I will turn up late and then turn off my phone after class", False),
     ],
 )
-def test_is_sleep_command(text, expected):
-    assert is_sleep_command(text) is expected
+def test_is_turn_off_command(text, expected):
+    assert is_turn_off_command(text) is expected
 
 
 def test_paused_does_not_listen():

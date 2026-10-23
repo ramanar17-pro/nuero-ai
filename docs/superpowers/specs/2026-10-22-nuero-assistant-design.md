@@ -25,7 +25,7 @@ Hard constraints:
 3. The orb fades in above the taskbar and animates while Nuero listens, thinks, and speaks.
 4. Nuero verifies the voice. If it is not clearly the owner, it asks for the passkey.
 5. Nuero performs the action and speaks a short confirmation or answer.
-6. The orb stays on screen (slow "awake" spin) until the owner says "go to sleep" / "bye Nuero" (handled locally, no Gemini; only when the whole command is 4 words or fewer). It then fades out 2 seconds later.
+6. The orb stays on screen (slow "awake" spin) until the owner says "turn off" (handled locally, no Gemini; "turn off" must be the last words of a command of 6 words or fewer, so "turn off the volume" still goes to Gemini). It then fades out 2 seconds later.
 
 ## 3. Architecture
 
@@ -117,7 +117,7 @@ knows the order of steps.
 | speaking | normal spin, waves pulse (glow opacity follows a 0.6 s sine wave) |
 | offline | grey tint, shown for 3 s while the offline message plays |
 | hide (command finished) | stays on screen as "awake": N 4 s per turn, waves 9 s per turn |
-| sleep ("go to sleep") | fade out (300 ms) 2 s after speaking ends |
+| sleep ("turn off") | fade out (300 ms) 2 s after speaking ends |
 
 ## 6. Voice pipeline details
 

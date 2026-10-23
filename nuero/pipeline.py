@@ -17,17 +17,14 @@ LOCKED = "Locked for 5 minutes."
 KEY_PROBLEM = "Gemini API key is missing or wrong — run install.py"
 MIC_PROBLEM = "Nuero can't find a microphone"
 MIC_RETRY_SECONDS = 30
-GOING_TO_SLEEP = "Going to sleep."
-
-_SLEEP_WORDS = re.compile(r"\b(go to sleep|sleep|good ?bye|bye)\b")
-_SLEEP_MAX_WORDS = 4  # "write an email saying goodbye" is a real command, not sleep
+TURNING_OFF = "Turning off."
+_TURN_OFF_MAX_WORDS = 6  # room for a misheard wake word, e.g. "Hey new arrow, turn off."
 
 
-def is_sleep_command(text: str) -> bool:
+def is_turn_off_command(text: str) -> bool:
+    """"turn off" at the very end hides the orb; "turn off the volume" is a normal command."""
     words = re.sub(r"[^a-z ]", " ", text.lower()).split()
-    if not words or len(words) > _SLEEP_MAX_WORDS or "play" in words:
-        return False
-    return bool(_SLEEP_WORDS.search(" ".join(words)))
+    return 2 <= len(words) <= _TURN_OFF_MAX_WORDS and words[-2:] == ["turn", "off"]
 
 
 class Pipeline:
@@ -104,8 +101,9 @@ class Pipeline:
             text, audio = heard.text, heard.audio
         if not self._lock.is_owner(audio) and not self._passkey_ok():
             return
-        if is_sleep_command(text):
-            self._say(GOING_TO_SLEEP)
+        if is_turn_off_command(text):
+            log.info("Turn off: hiding the orb")
+            self._say(TURNING_OFF)
             self._sleep_requested = True
             return
         self._emit("thinking")
