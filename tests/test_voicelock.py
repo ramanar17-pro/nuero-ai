@@ -137,6 +137,31 @@ def test_warm_up_ignores_errors(files):
     make_lock(files, embed=boom).warm_up()  # must not raise
 
 
+def test_session_voice_is_learned_and_used_mid_conversation(files):
+    # Real numbers: same voice vs this conversation's voice 0.89, a different voice 0.50.
+    voices = {b"me": np.array([1.0, 0.0]), b"me again": np.array([0.95, 0.31]), b"father": np.array([0.5, 0.866])}
+    lock = make_lock(files, embed=lambda audio: voices[audio])
+    lock.start_session(b"me")
+    assert lock.same_speaker(b"me again")
+    assert not lock.same_speaker(b"father")
+
+
+def test_session_reference_adapts_to_the_owner(files):
+    voices = {b"start": np.array([1.0, 0.0]), b"later": np.array([0.8, 0.6])}
+    lock = make_lock(files, embed=lambda audio: voices[audio])
+    lock.start_session(b"start")
+    assert lock.same_speaker(b"later")  # 0.80: passes, and the reference moves toward it
+    assert lock.session_score(b"later") > 0.8
+
+
+def test_without_a_session_voice_the_setup_voiceprint_is_used(files):
+    lock = make_lock(files, vector=(0.9, 0.436))
+    assert lock.same_speaker(b"audio")  # owner voiceprint score 0.9
+    lock.start_session(b"x")
+    lock.end_session()
+    assert lock.same_speaker(b"audio")
+
+
 def test_success_resets_wrong_count(files):
     lock = make_lock(files)
     assert lock.try_passkey("nope") == "wrong"

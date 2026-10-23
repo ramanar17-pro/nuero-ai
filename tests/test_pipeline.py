@@ -55,6 +55,15 @@ class FakeLock:
     def try_passkey(self, spoken):
         return self.passkey.pop(0)
 
+    def start_session(self, audio):
+        self.sessions = getattr(self, "sessions", []) + [audio]
+
+    def end_session(self):
+        self.ended = getattr(self, "ended", 0) + 1
+
+    def same_speaker(self, audio):
+        return True
+
 
 class FakeBrain:
     def __init__(self, decision=None, error=None):
@@ -97,8 +106,9 @@ class FakeLive:
         self.run_action = run_action
         return self
 
-    def run(self, first_audio, verify=None, start_verified=None, speaker_check=None):
+    def run(self, first_audio, verify=None, start_verified=None, speaker_check=None, adopt_voice=None):
         self.started_with.append(first_audio)
+        self.adopters = getattr(self, "adopters", []) + [adopt_voice]
         self.verifiers.append(verify)
         self.starts_verified = getattr(self, "starts_verified", []) + [start_verified]
         self.speaker_checks = getattr(self, "speaker_checks", []) + [speaker_check]
@@ -163,6 +173,24 @@ def test_live_turn_off_hides_the_orb_and_ends_the_session():
     pipeline.run_once()
     assert parts.states[-1] == "sleep"
     assert len(lock.checked) == 2  # voice checked again after "turn off"
+
+
+def test_owner_voice_at_wake_becomes_the_conversation_voice():
+    lock = FakeLock(owner=True)
+    live = FakeLive()
+    pipeline, parts = build(lock=lock, live=live)
+    pipeline.run_once()
+    assert lock.sessions == [b"wake-audio"]
+    assert live.speaker_checks[0] == lock.same_speaker
+    assert live.adopters[0] == lock.start_session
+
+
+def test_turn_off_and_intruder_forget_the_conversation_voice():
+    for outcome in ("turn_off", "intruder"):
+        lock = FakeLock(owner=True)
+        pipeline, parts = build(lock=lock, live=FakeLive(outcome))
+        pipeline.run_once()
+        assert lock.ended == 1, outcome
 
 
 def test_intruder_turns_nuero_off_and_next_start_checks_the_voice_again():

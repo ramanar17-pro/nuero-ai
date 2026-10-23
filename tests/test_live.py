@@ -39,7 +39,8 @@ class FakeSession:
     async def receive(self):
         if not self.turns:
             await asyncio.sleep(3600)  # nothing more from the model
-        while len(self.sent_audio) < self.after_chunks:
+        target = len(self.sent_audio) + self.after_chunks  # fresh speech before each answer
+        while len(self.sent_audio) < target:
             await asyncio.sleep(0.001)
         for r in self.turns.pop(0):
             yield r
@@ -108,7 +109,8 @@ class Clock:
 
 
 def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
-             start_verified=None, speaker_check=None, mic_chunk=QUIET, after_chunks=0, intruder_audio=None):
+             start_verified=None, speaker_check=None, mic_chunk=QUIET, after_chunks=0, intruder_audio=None,
+             adopt_voice=None):
     clock = Clock()
     session = FakeSession(turns, after_chunks)
     client = FakeClient(session, error)
@@ -129,7 +131,8 @@ def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
         run_action=run_action, emit=states.append, idle_seconds=idle, clock=clock, owner_name="Ramanar",
         intruder_audio=intruder_audio,
     )
-    outcome = convo.run(b"WAKE", verify=verify, start_verified=start_verified, speaker_check=speaker_check)
+    outcome = convo.run(b"WAKE", verify=verify, start_verified=start_verified, speaker_check=speaker_check,
+                        adopt_voice=adopt_voice)
     return SimpleNamespace(outcome=outcome, session=session, client=client, player=player,
                            ran=ran, states=states, mics=mics, verified=convo.verified)
 
@@ -225,15 +228,18 @@ def test_short_phrases_are_not_judged():
     assert r.ran == [("open_app", {"name": "notepad"})]
 
 
-def test_after_the_passkey_the_same_conversation_is_not_rechecked():
+def test_after_the_passkey_voices_are_still_checked():
+    # Real log: the owner used the passkey, then his father spoke and Nuero never checked again.
     turns = [[resp(calls=[call("verify_passkey", phrase="blue tigers singing")]), resp(turn_complete=True)],
              [resp(calls=[call("open_app", name="notepad")]), resp(turn_complete=True)]]
-    checked = []
+    checked, adopted = [], []
     r = converse(turns, verify=lambda p: "ok", start_verified=False,
-                 speaker_check=lambda audio: checked.append(1) or False,
-                 mic_chunk=SPEECH, after_chunks=25, idle=60)
-    assert checked == []
-    assert r.ran == [("open_app", {"name": "notepad"})]
+                 speaker_check=lambda audio: checked.append(1) or False, adopt_voice=adopted.append,
+                 mic_chunk=SPEECH, after_chunks=25, idle=60, intruder_audio=b"OOPS")
+    assert adopted and len(adopted[0]) > 0  # the passkey speaker's voice becomes this conversation's voice
+    assert checked  # ...and later speech is still checked against it
+    assert r.outcome == "intruder"
+    assert r.ran == []
 
 
 def test_record_a_sentence_in_the_live_voice():

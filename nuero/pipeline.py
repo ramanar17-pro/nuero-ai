@@ -100,11 +100,14 @@ class Pipeline:
             owner = True
         else:
             owner = self._lock.is_owner(wake_audio)
+            if owner:
+                self._lock.start_session(wake_audio)  # later speech is compared with this voice
         # Live asks for the passkey itself (same voice) when the wake voice isn't recognised, or when a
         # different voice speaks later in the conversation; actions are blocked until it's right.
         conversation = self._live_factory(lambda name, args: self._run_live_action(name, args, target))
         outcome = conversation.run(
-            wake_audio, verify=self._lock.try_passkey, start_verified=owner, speaker_check=self._lock.is_owner,
+            wake_audio, verify=self._lock.try_passkey, start_verified=owner,
+            speaker_check=self._lock.same_speaker, adopt_voice=self._lock.start_session,
         )
         log.info("Live conversation ended: %s", outcome)
         if outcome == "unavailable":
@@ -132,6 +135,7 @@ class Pipeline:
     def _turn_off(self) -> None:
         log.info("Turn off: hiding the orb")
         self._session_until = 0.0
+        self._lock.end_session()
         self._sleep_requested = True
 
     def _handle_classic(self, wake_audio: bytes, target) -> None:

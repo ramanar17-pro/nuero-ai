@@ -134,20 +134,24 @@ class LiveConversation:
         self._owner_name = owner_name
         self._intruder_audio = intruder_audio  # "Oops, this is not <owner>." recorded in the same voice
 
-    def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None) -> str:
+    def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None,
+            adopt_voice=None) -> str:
         """Talk until "turn off" or `idle_seconds` of quiet.
 
         verify: passkey checker (phrase -> "ok" / "wrong" / "locked"); Live asks for the passkey in
             its own voice and every action is blocked until it is right.
         start_verified: was the wake voice recognised? Defaults to "no passkey checker given".
-        speaker_check: audio -> is it the owner? Used on each longer utterance, so another voice
-            mid-conversation is asked for the passkey too.
+        speaker_check: audio -> same person as at the start? Used on each longer utterance, so
+            another voice mid-conversation hears "Oops" and Nuero turns off.
+        adopt_voice: audio -> None; after a correct passkey, that speaker's voice becomes the
+            voice later speech is compared with.
         Returns turn_off / idle / ended / unavailable / locked.
         """
         self._started = False
         self._verify = verify
         self.verified = (verify is None) if start_verified is None else start_verified
         self._speaker_check = speaker_check
+        self._adopt_voice = adopt_voice
         try:
             return asyncio.run(self._run(first_audio))
         except Exception:
@@ -183,7 +187,6 @@ class LiveConversation:
         self._utterance = bytearray()  # the speaker's latest words, for the voice check
         self._speech_chunks = 0
         self._turn_checked = False
-        self._passkey_session = False  # let in by passkey: don't re-check this conversation
         self._muted = False  # drop the answer meant for a voice that isn't the owner
         self._draft = None  # prepared email waiting for "yes"
         self._heard_since_draft = False
@@ -240,8 +243,7 @@ class LiveConversation:
 
     async def _check_speaker(self, session) -> None:
         """Before Nuero acts or answers: is the latest voice still the owner's?"""
-        if (self._turn_checked or not self.verified or self._speaker_check is None
-                or self._passkey_session):
+        if self._turn_checked or not self.verified or self._speaker_check is None:
             return
         self._turn_checked = True
         if self._speech_chunks * 0.1 < MIN_CHECK_SECONDS:
@@ -355,7 +357,11 @@ class LiveConversation:
         log.info("Passkey check: %s", status)
         if status == "ok":
             self.verified = True
-            self._passkey_session = True
+            if self._adopt_voice and self._utterance:
+                self._adopt_voice(bytes(self._utterance))  # the passkey speaker's voice, for later checks
+            self._utterance.clear()
+            self._speech_chunks = 0
+            self._turn_checked = True  # the passkey answer itself isn't judged again
         elif status == "locked":
             self._lockout_pending = True
         return _RESULTS.get(status, _RESULTS["wrong"])

@@ -15,6 +15,11 @@ log = logging.getLogger(__name__)
 SAMPLE_RATE = 16000
 MAX_WRONG = 3
 LOCK_SECONDS = 300
+# Mid-conversation, voices are compared with the voice verified at the start of the conversation
+# (same mic, same room): real test 0.89 same voice vs 0.50 another voice, far clearer than the
+# setup voiceprint (0.44 vs 0.59).
+SESSION_MATCH = 0.70
+SESSION_LEARN_RATE = 0.3  # each accepted utterance nudges the reference toward the speaker
 _DIGIT_WORDS = {
     "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
     "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
@@ -97,6 +102,38 @@ class VoiceLock:
         self._clock = clock
         self._wrong = 0
         self._locked_until = 0.0
+        self._session_ref = None
+
+    def start_session(self, audio: bytes) -> None:
+        """Remember the verified speaker's voice for the rest of this conversation."""
+        try:
+            ref = np.asarray(self._embed(audio), dtype=float)
+            self._session_ref = ref / np.linalg.norm(ref)
+        except Exception:
+            log.warning("Couldn't learn the conversation voice", exc_info=True)
+
+    def end_session(self) -> None:
+        self._session_ref = None
+
+    def session_score(self, audio: bytes) -> float:
+        return float(np.dot(self._embed(audio), self._session_ref))
+
+    def same_speaker(self, audio: bytes) -> bool:
+        """Mid-conversation check: still the person verified at the start?"""
+        if self._session_ref is None:
+            return self.is_owner(audio)
+        try:
+            emb = np.asarray(self._embed(audio), dtype=float)
+        except Exception:
+            log.warning("Voice check failed", exc_info=True)
+            return True  # not enough voice to judge: don't throw the owner out
+        score = float(np.dot(emb, self._session_ref))
+        log.info("Conversation voice score %.2f", score)
+        if score < SESSION_MATCH:
+            return False
+        blended = (1 - SESSION_LEARN_RATE) * self._session_ref + SESSION_LEARN_RATE * emb
+        self._session_ref = blended / np.linalg.norm(blended)
+        return True
 
     def has_voiceprint(self) -> bool:
         return self._voiceprint_path.exists()
