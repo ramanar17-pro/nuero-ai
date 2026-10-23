@@ -286,3 +286,24 @@ and any paid service.
   should install `webrtcvad-wheels` instead if needed.
 - **YouTube page format changes** could break video-ID extraction. The fallback opens the
   results page.
+
+## 14. v2: Live conversation (2026-10-23)
+
+Replaces the Whisper → Gemini → edge-tts chain for normal use, after owner feedback that v1 was
+slow and misheard often (log examples: "and you're done off." for "turn off").
+
+- After "Hey Nuero" and the voice check, a **Gemini Live** session (`live_model`, default
+  `gemini-3.1-flash-live-preview`) receives the wake audio and then the mic stream (16 kHz PCM)
+  and answers with streamed audio (24 kHz PCM) played as it arrives (`audio_io.AudioPlayer`).
+  Measured end-to-end: action 0.73 s and first voice 1.32 s after the owner stops speaking.
+- The owner talks freely while the conversation is open (no "Hey Nuero" per command).
+  It closes after `conversation_idle_s` (60 s) of quiet; the orb stays on screen.
+- Tools: every v1 action except `answer_question` (Live answers itself) and `shutdown`
+  (Live asks for confirmation out loud, then calls `shutdown_now`), plus `cancel_shutdown`
+  and `turn_off`. "turn off" (tool or the heard words) hides the orb and ends the session.
+- While Nuero is speaking, the mic sends silence (no echo cancellation on a laptop mic),
+  so the owner can't interrupt mid-sentence.
+- If Live can't connect (offline, limit reached, model removed), the v1 path runs as before.
+- Tray options require the owner's admin password (hash in `admin.json`, git-ignored).
+- Cost: free tier, no billing on the account; when a daily limit is hit Nuero stops
+  answering until the reset (midnight Pacific), it never charges.

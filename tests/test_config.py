@@ -17,6 +17,9 @@ def test_settings_file_overrides_and_ignores_unknown(tmp_path):
     assert settings.voice == "en-GB-SoniaNeural"
     assert settings.orb_size == 90
     assert settings.gemini_model == "gemini-3.5-flash"
+    # Fastest Live model in the real test: tool call 0.02 s, first voice 0.55 s after speech ended.
+    assert settings.live_model == "gemini-3.1-flash-live-preview"
+    assert settings.conversation_idle_s == 60
     # Owner's real scores on the laptop mic: 0.53-0.85 (typically ~0.68); other voices: 0.41-0.61.
     assert settings.voice_match_threshold == 0.62
 

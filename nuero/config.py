@@ -17,6 +17,9 @@ class Settings:
     voice_match_threshold: float = 0.62
     listen_start_timeout_s: float = 5
     listen_max_s: float = 15
+    live_model: str = "gemini-3.1-flash-live-preview"  # "" = classic path only
+    live_voice: str | None = None  # a Gemini Live voice name, e.g. "Kore"; None = default
+    conversation_idle_s: float = 60  # close the live talk after this much quiet
 
 
 def load_settings(path: Path = ROOT / "settings.json") -> Settings:

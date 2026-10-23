@@ -30,6 +30,24 @@ def test_warm_up_warms_every_slow_part():
     assert calls == ["ears", "lock", "speaker"]
 
 
+def test_live_factory_builds_conversations_from_settings():
+    from nuero.config import Settings
+    from nuero.live import LiveConversation
+
+    settings = Settings(live_model="live-x", live_voice="Kore", conversation_idle_s=45)
+    factory = main.make_live_factory(settings, client="CLIENT", player="PLAYER", emit=print)
+    convo = factory(lambda name, args: "ok")
+    assert isinstance(convo, LiveConversation)
+    assert (convo._model, convo._voice, convo._idle_seconds) == ("live-x", "Kore", 45)
+    assert (convo._client, convo._player) == ("CLIENT", "PLAYER")
+
+
+def test_no_live_model_means_classic_path():
+    from nuero.config import Settings
+
+    assert main.make_live_factory(Settings(live_model=""), client=None, player=None, emit=print) is None
+
+
 def test_only_one_nuero_can_run(tmp_path):
     lock_path = tmp_path / "nuero.lock"
     first = main.acquire_single_instance(lock_path)

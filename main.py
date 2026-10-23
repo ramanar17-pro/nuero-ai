@@ -70,8 +70,28 @@ def warm_up(ears, lock, speaker) -> None:
     logging.getLogger("nuero").info("Warm-up done in %.1fs", time.monotonic() - start)
 
 
+def make_live_factory(settings, client, player, emit):
+    """Returns run_action -> LiveConversation, or None when no live model is configured."""
+    if not settings.live_model:
+        return None
+    from nuero.audio_io import Microphone
+    from nuero.live import LiveConversation
+
+    def factory(run_action):
+        return LiveConversation(
+            client=client, model=settings.live_model, mic_factory=Microphone, player=player,
+            run_action=run_action, emit=emit, idle_seconds=settings.conversation_idle_s,
+            voice=settings.live_voice,
+        )
+
+    return factory
+
+
 def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
+    from google import genai
+
     from nuero.actions.writing import capture_foreground
+    from nuero.audio_io import AudioPlayer
     from nuero.brain import Brain
     from nuero.ears import Ears
     from nuero.pipeline import Pipeline
@@ -81,15 +101,18 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
     ears = Ears(settings.listen_start_timeout_s, settings.listen_max_s)
     speaker = Speaker(settings.voice)
     threading.Thread(target=warm_up, args=(ears, lock, speaker), daemon=True).start()
+    client = genai.Client(api_key=api_key)
+    live_factory = make_live_factory(settings, client, AudioPlayer(), bridge.state.emit)
     return Pipeline(
         wake=WakeListener(VOSK_DIR),
         ears=ears,
         lock=lock,
-        brain=Brain.from_key(api_key, settings.gemini_model),
+        brain=Brain(client, settings.gemini_model),
         speaker=speaker,
         emit=bridge.state.emit,
         notify=bridge.notice.emit,
         capture_window=capture_foreground,
+        live_factory=live_factory,
     )
 
 

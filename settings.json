@@ -5,5 +5,8 @@
   "orb_margin": 16,
   "voice_match_threshold": 0.62,
   "listen_start_timeout_s": 5,
-  "listen_max_s": 15
+  "listen_max_s": 15,
+  "live_model": "gemini-3.1-flash-live-preview",
+  "live_voice": null,
+  "conversation_idle_s": 60
 }
