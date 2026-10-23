@@ -1,0 +1,58 @@
+from pathlib import Path
+
+from nuero.voice import Speaker
+
+
+def make_speaker(events, synth=None):
+    def default_synth(text, voice, path):
+        events.append(("synth", text, voice))
+        Path(path).write_bytes(b"mp3")
+
+    def play(path):
+        events.append(("play", Path(path).read_bytes()))
+
+    return Speaker(
+        "en-US-AriaNeural",
+        synth=synth or default_synth,
+        play=play,
+        fallback=lambda text: events.append(("fallback", text)),
+    )
+
+
+def test_say_synthesizes_then_plays():
+    events = []
+    make_speaker(events).say("Hello")
+    assert events == [("synth", "Hello", "en-US-AriaNeural"), ("play", b"mp3")]
+
+
+def test_say_falls_back_when_edge_fails():
+    events = []
+
+    def broken(text, voice, path):
+        raise OSError("no internet")
+
+    make_speaker(events, synth=broken).say("Hello")
+    assert events == [("fallback", "Hello")]
+
+
+def test_temp_file_is_removed():
+    paths = []
+
+    def synth(text, voice, path):
+        paths.append(path)
+        Path(path).write_bytes(b"mp3")
+
+    make_speaker([], synth=synth).say("Hello")
+    assert not Path(paths[0]).exists()
+
+
+def test_empty_text_says_nothing():
+    events = []
+    make_speaker(events).say("")
+    assert events == []
+
+
+def test_say_offline_uses_fallback():
+    events = []
+    make_speaker(events).say_offline("I'm offline right now.")
+    assert events == [("fallback", "I'm offline right now.")]
