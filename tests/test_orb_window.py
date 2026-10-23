@@ -60,6 +60,19 @@ def test_orb_stays_on_screen_after_a_reply(qapp):
     orb._finish_hide()
 
 
+def test_doze_keeps_the_orb_visible_but_dimmed(qapp):
+    orb = OrbWindow(110, 16)
+    orb.set_state("listening")
+    orb.set_state("doze")
+    assert orb.isVisible()
+    assert orb.state == "doze"
+    image = QImage(110, 110, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    orb.render(image)
+    assert image.pixelColor(55, 55).alpha() < 160  # see-through, not solid
+    orb._finish_hide()
+
+
 def test_sleep_waits_then_hides(qapp):
     orb = OrbWindow(110, 16)
     orb.set_state("speaking")

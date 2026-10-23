@@ -146,7 +146,14 @@ def test_live_conversation_handles_the_talk():
     assert ears.transcribed == 0  # no Whisper step
     assert parts.brain.texts == []
     assert parts.states[0] == "listening"
-    assert parts.states[-1] == "hide"  # orb stays on screen
+    assert parts.states[-1] == "doze"  # orb stays on screen, dimmed
+
+
+def test_quiet_conversation_end_dims_the_orb():
+    # The orb stays on screen, but dimmed: Nuero is no longer listening without "Hey Nuero".
+    pipeline, parts = build(live=FakeLive("idle"))
+    pipeline.run_once()
+    assert parts.states[-1] == "doze"
 
 
 def test_live_turn_off_hides_the_orb_and_ends_the_session():

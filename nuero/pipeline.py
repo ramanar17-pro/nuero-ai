@@ -73,6 +73,7 @@ class Pipeline:
         target = self._capture_window()
         self._emit("listening")
         self._sleep_requested = False
+        self._doze = False
         try:
             self._handle(wake_audio, target)
         except OfflineError:
@@ -88,8 +89,8 @@ class Pipeline:
             log.exception("Command failed")
             self._say(ERROR_MESSAGE)
         finally:
-            # "hide" leaves the orb on screen; only "sleep" makes it go away.
-            self._emit("sleep" if self._sleep_requested else "hide")
+            # "hide" leaves the orb on screen; "doze" dims it (say "Hey Nuero" again); "sleep" removes it.
+            self._emit("sleep" if self._sleep_requested else "doze" if self._doze else "hide")
 
     def _handle(self, wake_audio: bytes, target) -> None:
         if self._live_factory is None:
@@ -111,12 +112,12 @@ class Pipeline:
             self._handle_classic(wake_audio, target)
         elif outcome == "intruder":
             self._turn_off()  # "Oops, this is not ..." was said; next "Hey Nuero" checks the voice again
-        elif not conversation.verified:
-            return
-        elif outcome == "turn_off":
+        elif outcome == "turn_off" and conversation.verified:
             self._turn_off()
         else:
-            self._session_until = self._clock() + SESSION_IDLE_SECONDS
+            self._doze = True  # the talk is over; the orb stays, dimmed, until "Hey Nuero"
+            if conversation.verified:
+                self._session_until = self._clock() + SESSION_IDLE_SECONDS
 
     def _run_live_action(self, name: str, args: dict, target) -> str:
         if name == "shutdown_now":

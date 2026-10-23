@@ -1,10 +1,13 @@
 """Listens offline for "Hey Nuero" and returns the audio of that utterance."""
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Callable, Iterable
 
 from nuero.errors import MicrophoneError
+
+log = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 CHUNK_FRAMES = 4000
@@ -48,7 +51,10 @@ def detect(chunks: Iterable[bytes], recognizer, should_stop: Callable[[], bool])
         if recognizer.AcceptWaveform(chunk):
             text = json.loads(recognizer.Result()).get("text", "")
             if is_wake(text):
+                log.info("Wake word heard")
                 return bytes(buffer)
+            if "hey" in text.split() or "neuro" in text or "nero" in text:
+                log.info("Almost heard the wake word: %r", text)  # helps explain "Nuero didn't respond"
             buffer.clear()
     return None
 

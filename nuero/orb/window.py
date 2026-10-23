@@ -1,6 +1,6 @@
 """Frameless, click-through orb that floats just above the taskbar."""
 from PySide6.QtCore import QAbstractAnimation, QElapsedTimer, QPointF, QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 from nuero.orb.n_layer import draw_n
@@ -8,13 +8,15 @@ from nuero.orb.waves import draw_waves, pulse
 
 # Seconds per full turn: (N coin spin, waves). Waves turn counter-clockwise.
 SPEEDS = {
-    "awake": (4.0, 9.0),  # on screen between commands, until "go to sleep"
+    "awake": (4.0, 9.0),  # on screen between commands, until "turn off"
+    "doze": (6.0, 14.0),  # conversation closed after quiet: dimmed, say "Hey Nuero" again
     "listening": (2.5, 6.0),
     "thinking": (1.0, 3.0),
     "speaking": (2.5, 6.0),
     "offline": (2.5, 6.0),
 }
 HIDE_DELAY_MS = 2000
+DOZE_OPACITY = 0.4
 FADE_IN_MS = 200
 FADE_OUT_MS = 300
 FRAME_MS = 16
@@ -105,8 +107,20 @@ class OrbWindow(QWidget):
         self._elapsed += dt
 
     def paintEvent(self, event) -> None:
-        painter = QPainter(self)
         glow = pulse(self._elapsed) if self.state == "speaking" else 0.0
+        if self.state == "doze":
+            # Draw the whole orb first, then dim it once (dimming each overlapping layer adds up).
+            image = QImage(self.size(), QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            layer = QPainter(image)
+            render_orb(layer, self.width(), self.n_angle, self.wave_angle, glow, False)
+            layer.end()
+            painter = QPainter(self)
+            painter.setOpacity(DOZE_OPACITY)
+            painter.drawImage(0, 0, image)
+            painter.end()
+            return
+        painter = QPainter(self)
         render_orb(painter, self.width(), self.n_angle, self.wave_angle, glow, self.state == "offline")
         painter.end()
 

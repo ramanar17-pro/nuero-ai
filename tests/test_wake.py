@@ -26,6 +26,15 @@ def test_detect_returns_audio_of_the_wake_utterance():
     assert detect(chunks, recognizer, lambda: False) == b"ccccdddd"
 
 
+def test_wake_and_near_misses_are_logged(caplog):
+    recognizer = FakeRecognizer(["hey [unk]", "the", "hey neuro"])
+    with caplog.at_level("INFO", logger="nuero.wake"):
+        detect([b"a", b"b", b"c"], recognizer, lambda: False)
+    assert "Almost heard the wake word: 'hey [unk]'" in caplog.text
+    assert "'the'" not in caplog.text  # ordinary talk isn't logged
+    assert "Wake word heard" in caplog.text
+
+
 def test_detect_stops_when_asked():
     recognizer = FakeRecognizer(["hey neuro"])
     assert detect([b"aaaa"], recognizer, lambda: True) is None
