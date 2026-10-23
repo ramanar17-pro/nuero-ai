@@ -1,5 +1,6 @@
 """Start Nuero. Use `pythonw main.py` to run without a console window."""
 import logging
+import signal
 import subprocess
 import sys
 import threading
@@ -29,6 +30,11 @@ def setup_logging(path: Path = ROOT / "nuero.log") -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(logging.INFO)
+
+
+def allow_ctrl_c() -> None:
+    """Qt's event loop swallows Ctrl+C; restore the default so it quits Nuero."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
 def installer_command(flag: str, executable: str = sys.executable) -> list[str]:
@@ -67,6 +73,7 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
 
 def main() -> int:
     setup_logging()
+    allow_ctrl_c()
     log = logging.getLogger("nuero")
     settings = load_settings()
 

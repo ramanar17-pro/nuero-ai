@@ -16,6 +16,17 @@ def test_installer_command_falls_back_to_current_python(tmp_path):
     assert command[0] == str(tmp_path / "pythonw.exe")
 
 
+def test_allow_ctrl_c_restores_default_interrupt():
+    import signal
+
+    previous = signal.getsignal(signal.SIGINT)
+    try:
+        main.allow_ctrl_c()
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
 def test_setup_logging_writes_to_file(tmp_path):
     log_file = tmp_path / "nuero.log"
     main.setup_logging(log_file)
