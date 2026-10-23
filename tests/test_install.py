@@ -1,0 +1,38 @@
+import zipfile
+
+import pytest
+
+import install
+
+
+def test_extract_model_renames_top_folder(tmp_path):
+    zip_path = tmp_path / "model.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("vosk-model-small-en-us-0.15/am/final.mdl", "x")
+        zf.writestr("vosk-model-small-en-us-0.15/README", "r")
+    target = tmp_path / "models" / "vosk-small"
+    target.parent.mkdir()
+    install.extract_model(zip_path, target)
+    assert (target / "am" / "final.mdl").read_text() == "x"
+    assert not (target.parent / "vosk-model-small-en-us-0.15").exists()
+
+
+def test_pythonw_path_prefers_pythonw(tmp_path):
+    (tmp_path / "python.exe").write_text("")
+    (tmp_path / "pythonw.exe").write_text("")
+    assert install.pythonw_path(str(tmp_path / "python.exe")) == tmp_path / "pythonw.exe"
+
+
+def test_pythonw_path_falls_back(tmp_path):
+    (tmp_path / "python.exe").write_text("")
+    assert install.pythonw_path(str(tmp_path / "python.exe")) == tmp_path / "python.exe"
+
+
+def test_check_python_rejects_old_versions():
+    with pytest.raises(SystemExit):
+        install.check_python((3, 10))
+    install.check_python((3, 11))
+
+
+def test_ten_enrollment_sentences():
+    assert len(install.ENROLL_SENTENCES) == 10
