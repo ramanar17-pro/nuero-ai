@@ -103,7 +103,7 @@ def prepare_clips(settings, client, clips: dict) -> None:
     )
 
 
-def make_live_factory(settings, client, player, emit, clips=None):
+def make_live_factory(settings, client, player, emit, clips=None, echo=None):
     """Returns run_action -> LiveConversation, or None when no live model is configured."""
     if not settings.live_model:
         return None
@@ -117,6 +117,7 @@ def make_live_factory(settings, client, player, emit, clips=None):
             client=client, model=settings.live_model, mic_factory=Microphone, player=player,
             run_action=run_action, emit=emit, idle_seconds=settings.conversation_idle_s,
             voice=settings.live_voice, owner_name=settings.owner_name, intruder_audio=clips.get("intruder"),
+            echo_canceller=echo,
         )
 
     return factory
@@ -137,8 +138,15 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
     speaker = Speaker(settings.voice)
     threading.Thread(target=warm_up, args=(ears, lock, speaker), daemon=True).start()
     client = genai.Client(api_key=api_key)
+    from nuero.echo import EchoCanceller
+
     clips: dict = {}
-    live_factory = make_live_factory(settings, client, AudioPlayer(), bridge.state.emit, clips)
+    try:
+        echo = EchoCanceller()  # one instance: it stays tuned to the room between conversations
+    except Exception:
+        logging.getLogger("nuero").warning("Echo cancelling unavailable", exc_info=True)
+        echo = None
+    live_factory = make_live_factory(settings, client, AudioPlayer(), bridge.state.emit, clips, echo)
     if live_factory:
         threading.Thread(target=prepare_clips, args=(settings, client, clips), daemon=True).start()
     return Pipeline(

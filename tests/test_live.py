@@ -61,7 +61,7 @@ class FakeClient:
         yield self.session
 
 
-QUIET = b"\x01\x01" * 1600
+QUIET = b"\x01\x00" * 1600  # nearly silent
 SPEECH = b"\x00\x10" * 1600  # loud enough to count as speech
 
 
@@ -391,6 +391,64 @@ def test_mic_sends_silence_while_nuero_speaks():
     mic_chunks = r.session.sent_audio[1:]
     assert all(c == bytes(len(c)) for c in mic_chunks[:3])  # silence while speaking
     assert mic_chunks[3] != bytes(len(mic_chunks[3]))  # real mic audio after
+
+
+class FakeEcho:
+    """Returns what is 'left' after removing Nuero's voice: scripted per chunk."""
+
+    def __init__(self, leftovers):
+        self.leftovers = list(leftovers)
+
+    def process(self, mic, reference):
+        return self.leftovers.pop(0) if self.leftovers else QUIET
+
+
+class BusyPlayer(FakePlayer):
+    def __init__(self):
+        super().__init__(busy_checks=6)
+
+    def take_reference(self, n):
+        return bytes(n)
+
+
+def converse_with_echo(leftovers, speaker_check=None):
+    clock = Clock()
+    turns = [[resp(data=b"TALKING"), resp(turn_complete=True)]] if speaker_check else []
+    session = FakeSession(turns, after_chunks=25)
+    player = BusyPlayer()
+    if speaker_check:
+        player.busy_checks = 30
+    states = []
+    convo = LiveConversation(
+        client=FakeClient(session), model="m", mic_factory=lambda: FakeMic(clock, SPEECH), player=player,
+        run_action=lambda n, a: "ok", emit=states.append, idle_seconds=8, clock=clock,
+        echo_canceller=FakeEcho(leftovers),
+    )
+    outcome = convo.run(b"WAKE", start_verified=True, speaker_check=speaker_check)
+    return SimpleNamespace(session=session, player=player, outcome=outcome, states=states)
+
+
+def test_someone_speaking_over_nuero_stops_it():
+    r = converse_with_echo([SPEECH] * 4)  # 0.4 s of someone talking over Nuero
+    assert r.player.cleared >= 1  # Nuero stopped talking
+    assert SPEECH in r.session.sent_audio  # and Live hears them
+    assert "listening" in r.states
+
+
+def test_nuero_does_not_interrupt_itself():
+    # Its own voice is removed by the echo canceller: only quiet is left.
+    r = converse_with_echo([QUIET] * 8)
+    assert r.player.cleared == 0
+
+
+def test_leftover_echo_is_never_used_to_judge_the_voice():
+    # Brief echo leftovers (real test: peaks of 242) must not count as the owner speaking,
+    # or the voice check could fail and say "Oops" to the owner.
+    checked = []
+    r = converse_with_echo([SPEECH, SPEECH, QUIET] * 10,  # 2 s of bursts, never 0.3 s in a row
+                           speaker_check=lambda audio: checked.append(1) or False)
+    assert r.player.cleared == 0
+    assert checked == []
 
 
 def test_interruption_clears_queued_voice():

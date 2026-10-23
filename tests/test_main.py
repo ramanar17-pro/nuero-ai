@@ -77,6 +77,14 @@ def test_live_factory_passes_the_intruder_clip():
     assert factory(lambda n, a: "ok")._intruder_audio == b"OOPS"
 
 
+def test_live_factory_shares_one_echo_canceller():
+    from nuero.config import Settings
+
+    factory = main.make_live_factory(Settings(), client=None, player=None, emit=print, echo="ECHO")
+    assert factory(lambda n, a: "ok")._echo == "ECHO"
+    assert factory(lambda n, a: "ok")._echo == "ECHO"  # stays tuned to the room between conversations
+
+
 def test_no_live_model_means_classic_path():
     from nuero.config import Settings
 

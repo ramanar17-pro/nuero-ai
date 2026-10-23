@@ -50,6 +50,16 @@ def test_player_stays_busy_briefly_after_playing():
     player.close()
 
 
+def test_player_keeps_what_it_played_for_the_echo_canceller():
+    player = AudioPlayer(open_stream=FakeOutput)
+    player.play(b"\x10\x00" * 2400)  # 100 ms at 24 kHz
+    player.wait_done(timeout=2)
+    ref = player.take_reference(3200)  # 100 ms at 16 kHz
+    assert len(ref) == 3200 and ref != bytes(3200)
+    assert player.take_reference(3200) == bytes(3200)  # nothing more was played: silence
+    player.close()
+
+
 def test_clear_drops_queued_audio():
     out = FakeOutput()
     player = AudioPlayer(open_stream=lambda: out, start=False)

@@ -83,8 +83,12 @@ _ASKED_TO_BROWSE = {
     "open_website": re.compile(r"\b(open|go to|show|visit|website|site)\b", re.I),
 }
 NO_TAB = "Not opened: the owner asked a question, not for a browser tab. Answer it out loud yourself."
-SPEECH_RMS = 500  # a 100 ms chunk louder than this counts as speech
-MIN_CHECK_SECONDS = 2.0  # shorter phrases ("yes", "okay") are too short to judge a voice
+SPEECH_RMS = 200  # a 100 ms chunk louder than this counts as speech (quiet room ~14, Nuero's echo ~176 raw)
+MIN_CHECK_SECONDS = 1.5  # shorter phrases ("yes", "okay") are too short to judge a voice
+# Left after removing Nuero's own voice = a real person. Real 15 s test: leftover echo peaked at 242,
+# never 3 chunks in a row above 200 - so 350 for 0.4 s keeps a safe margin.
+BARGE_RMS = 350
+BARGE_CHUNKS = 4
 MAX_UTTERANCE_BYTES = 16000 * 2 * 15
 _RESULTS = {
     "ok": "Correct. The owner is verified. Say welcome back in a few words and help them.",
@@ -92,6 +96,11 @@ _RESULTS = {
     "locked": "Too many wrong passkeys. Tell them Nuero is locked for 5 minutes.",
 }
 BLOCKED = "Not allowed yet: the passkey has not been verified. Ask for the passkey."
+
+
+def _rms(chunk: bytes) -> float:
+    samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(samples ** 2))) if samples.size else 0.0
 
 
 def _voice_config(voice):
@@ -121,7 +130,8 @@ async def record_sentence(client, model: str, voice: str, text: str) -> bytes:
 
 class LiveConversation:
     def __init__(self, client, model, mic_factory, player, run_action, emit,
-                 idle_seconds=60, clock=time.monotonic, voice=None, owner_name=None, intruder_audio=None):
+                 idle_seconds=60, clock=time.monotonic, voice=None, owner_name=None, intruder_audio=None,
+                 echo_canceller=None):
         self._client = client
         self._model = model
         self._mic_factory = mic_factory
@@ -133,6 +143,7 @@ class LiveConversation:
         self._voice = voice
         self._owner_name = owner_name
         self._intruder_audio = intruder_audio  # "Oops, this is not <owner>." recorded in the same voice
+        self._echo = echo_canceller  # removes Nuero's own voice from the mic, so it can listen while talking
 
     def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None,
             adopt_voice=None) -> str:
@@ -220,10 +231,28 @@ class LiveConversation:
         await session.send_realtime_input(audio=types.Blob(data=audio, mime_type="audio/pcm;rate=16000"))
 
     async def _pump_mic(self, session, mic) -> None:
+        loud_run = 0
+        barged = False  # someone spoke over Nuero during this reply
         while True:
             chunk = await mic.read()
-            if self._player.is_busy():
-                # The laptop mic would hear Nuero's own voice; send silence instead.
+            busy = self._player.is_busy()
+            if self._echo is not None:
+                chunk = self._echo.process(chunk, self._player.take_reference(len(chunk)))
+                if not busy:
+                    barged = False
+                    self._remember(chunk)
+                else:
+                    self._last_activity = self._clock()
+                    loud_run = loud_run + 1 if _rms(chunk) > BARGE_RMS else 0
+                    if loud_run >= BARGE_CHUNKS and not barged:  # someone is talking over Nuero
+                        log.info("Someone spoke over Nuero: stopping")
+                        self._player.clear()
+                        self._emit("listening")
+                        barged = True
+                    if barged:
+                        self._remember(chunk)  # their words; leftover echo alone is never judged
+            elif busy:
+                # No echo cancelling: the laptop mic would hear Nuero's own voice; send silence instead.
                 chunk = bytes(len(chunk))
                 self._last_activity = self._clock()
             else:
@@ -234,8 +263,7 @@ class LiveConversation:
                 return
 
     def _remember(self, chunk: bytes) -> None:
-        samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
-        if samples.size and np.sqrt(np.mean(samples ** 2)) > SPEECH_RMS:
+        if _rms(chunk) > SPEECH_RMS:
             self._speech_chunks += 1
         self._utterance += chunk
         if len(self._utterance) > MAX_UTTERANCE_BYTES:

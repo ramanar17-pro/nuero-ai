@@ -1,5 +1,6 @@
 """Streaming microphone input (16 kHz) and speaker output (24 kHz) for live conversations."""
 import asyncio
+import audioop
 import threading
 import time
 from collections import deque
@@ -7,6 +8,7 @@ from collections import deque
 MIC_RATE = 16000
 MIC_CHUNK_FRAMES = 1600  # 100 ms
 SPEAKER_RATE = 24000
+MAX_REFERENCE_BYTES = MIC_RATE * 2 * 3  # 3 s of what was played, for the echo canceller
 
 
 def _open_speaker():
@@ -35,6 +37,8 @@ class AudioPlayer:
         self._writing = False
         self._last_done = float("-inf")
         self._closed = False
+        self._reference = bytearray()  # what was played, at the mic's 16 kHz
+        self._resample_state = None
         self._thread = threading.Thread(target=self._run, daemon=True)
         if start:
             self.start()
@@ -50,6 +54,7 @@ class AudioPlayer:
     def clear(self) -> None:
         with self._cond:
             self._chunks.clear()
+            self._reference.clear()
 
     def is_busy(self) -> bool:
         """True while playing and for a short tail after, so the mic doesn't hear Nuero itself."""
@@ -57,6 +62,13 @@ class AudioPlayer:
             if self._chunks or self._writing:
                 return True
         return self._clock() - self._last_done < self._tail_s
+
+    def take_reference(self, n: int) -> bytes:
+        """The next n bytes of what was played (16 kHz), padded with silence, for echo cancelling."""
+        with self._cond:
+            out = bytes(self._reference[:n])
+            del self._reference[:n]
+        return out.ljust(n, b"\x00")
 
     def wait_done(self, timeout: float = 30) -> bool:
         with self._cond:
@@ -81,7 +93,12 @@ class AudioPlayer:
                 chunk = self._chunks.popleft()
                 self._writing = True
             self._stream.write(chunk)
+            whole = chunk[: len(chunk) // 2 * 2]  # whole 16-bit samples only; never let this stop playback
+            played, self._resample_state = audioop.ratecv(whole, 2, 1, SPEAKER_RATE, MIC_RATE, self._resample_state)
             with self._cond:
+                self._reference += played
+                if len(self._reference) > MAX_REFERENCE_BYTES:
+                    del self._reference[: len(self._reference) - MAX_REFERENCE_BYTES]
                 self._writing = False
                 self._last_done = self._clock()
                 self._cond.notify_all()
