@@ -98,6 +98,19 @@ def test_shutdown_cancelled():
     assert reply == "Cancelled."
 
 
+def test_shutdown_now_starts_five_second_countdown():
+    commands = []
+    reply = system.shutdown_now(run=lambda cmd, check: commands.append(cmd))
+    assert commands == [["shutdown", "/s", "/t", "5"]]
+    assert "5 seconds" in reply
+
+
+def test_cancel_shutdown():
+    commands = []
+    assert system.cancel_shutdown(run=lambda cmd, check: commands.append(cmd)) == "Shutdown cancelled."
+    assert commands == [["shutdown", "/a"]]
+
+
 def test_shutdown_declined():
     said, say, listen = make_io(["no thanks"])
     commands = []

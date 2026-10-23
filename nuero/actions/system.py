@@ -70,6 +70,17 @@ def _is_yes(reply: str) -> bool:
     return bool(words) and words[0] in _YES_WORDS
 
 
+def shutdown_now(run=subprocess.run) -> str:
+    """For live conversations, where Gemini has already asked the owner to confirm."""
+    run(["shutdown", "/s", "/t", "5"], check=False)
+    return "Shutting down in 5 seconds. Say cancel to stop."
+
+
+def cancel_shutdown(run=subprocess.run) -> str:
+    run(["shutdown", "/a"], check=False)
+    return "Shutdown cancelled."
+
+
 def shutdown(say, listen, run=subprocess.run) -> str:
     say("Shut down now? Say yes or no.")
     if not _is_yes(listen()):
