@@ -32,12 +32,23 @@ def play_mp3(path: str) -> None:
     pygame.mixer.music.unload()
 
 
+def pick_male_voice(voices) -> str | None:
+    """Windows' built-in male voice (David), so every Nuero voice is male."""
+    for v in voices:
+        if "david" in (v.name or "").lower():
+            return v.id
+    return None
+
+
 def sapi_say(text: str) -> None:
     import comtypes
     import pyttsx3
 
     comtypes.CoInitialize()
     engine = pyttsx3.init()
+    male = pick_male_voice(engine.getProperty("voices"))
+    if male:
+        engine.setProperty("voice", male)
     engine.say(text)
     engine.runAndWait()
 

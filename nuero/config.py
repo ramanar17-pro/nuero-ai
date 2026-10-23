@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @dataclass
 class Settings:
-    voice: str = "en-US-AriaNeural"
+    voice: str = "en-US-ChristopherNeural"  # backup voice when Live is unavailable (male, like Charon)
     gemini_model: str = "gemini-3.5-flash"
     orb_size: int = 110
     orb_margin: int = 16
@@ -18,7 +18,7 @@ class Settings:
     listen_start_timeout_s: float = 5
     listen_max_s: float = 15
     live_model: str = "gemini-3.1-flash-live-preview"  # "" = classic path only
-    live_voice: str | None = None  # a Gemini Live voice name, e.g. "Kore"; None = default
+    live_voice: str | None = "Charon"  # owner's choice of 4 male Live voices; None would let it vary
     conversation_idle_s: float = 60  # close the live talk after this much quiet
 
 

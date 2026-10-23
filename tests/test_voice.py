@@ -65,6 +65,17 @@ def test_warm_up_ignores_errors():
     make_speaker([], synth=broken).warm_up()  # must not raise
 
 
+def test_windows_backup_voice_is_male():
+    from types import SimpleNamespace
+
+    from nuero.voice import pick_male_voice
+
+    voices = [SimpleNamespace(id="zira", name="Microsoft Zira Desktop"),
+              SimpleNamespace(id="david", name="Microsoft David Desktop")]
+    assert pick_male_voice(voices) == "david"
+    assert pick_male_voice([SimpleNamespace(id="x", name="Other")]) is None
+
+
 def test_say_offline_uses_fallback():
     events = []
     make_speaker(events).say_offline("I'm offline right now.")

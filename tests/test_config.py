@@ -7,6 +7,13 @@ def test_missing_settings_file_gives_defaults(tmp_path):
     assert load_settings(tmp_path / "nope.json") == Settings()
 
 
+def test_every_voice_is_male_by_default():
+    # Owner picked Charon out of 4 male Live voices; the backup voice is male too.
+    settings = Settings()
+    assert settings.live_voice == "Charon"
+    assert settings.voice == "en-US-ChristopherNeural"
+
+
 def test_settings_file_overrides_and_ignores_unknown(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(
