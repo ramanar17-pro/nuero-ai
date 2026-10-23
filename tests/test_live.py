@@ -261,10 +261,47 @@ def test_owner_is_addressed_as_sir_and_by_name():
     assert "'sir'" in prompt and "'Mr Ramanar'" in prompt
 
 
-def test_live_reads_the_email_back_before_sending():
-    from nuero.live import LIVE_PROMPT
+EMAIL = {"to": "mani@example.com", "subject": "Hello", "body": "I have finished the work."}
 
-    assert "send_email" in LIVE_PROMPT and "Shall I send it?" in LIVE_PROMPT
+
+def test_email_tools_are_prepare_then_send():
+    names = {d["name"] for d in LIVE_DECLARATIONS}
+    assert {"prepare_email", "send_prepared_email"} <= names
+    assert "send_email" not in names  # Live can't send in one step any more
+
+
+def test_email_cannot_be_sent_before_the_owner_answers():
+    # Real log: Live sent the email in the same breath as preparing it, before "yes".
+    turns = [[resp(calls=[call("prepare_email", **EMAIL)]),
+              resp(calls=[call("send_prepared_email")]),
+              resp(turn_complete=True)]]
+    r = converse(turns)
+    assert r.ran == []
+    assert "hasn't answered" in tool_result(r, 1)
+
+
+def test_email_sent_after_yes():
+    turns = [[resp(calls=[call("prepare_email", **EMAIL)]), resp(data=b"SHALL I SEND IT?"), resp(turn_complete=True)],
+             [resp(heard="Yes, send it."), resp(calls=[call("send_prepared_email")]), resp(turn_complete=True)]]
+    r = converse(turns, actions={"send_email": "Sent the email to mani@example.com."})
+    assert r.ran == [("send_email", EMAIL)]
+    assert tool_result(r, 1) == "Sent the email to mani@example.com."
+
+
+def test_same_email_is_never_sent_twice():
+    # Real log: the same email went out three times as the owner kept saying "yes".
+    yes = [resp(heard="Yes, send it."), resp(calls=[call("send_prepared_email")]), resp(turn_complete=True)]
+    again = [resp(calls=[call("prepare_email", **EMAIL)]), resp(turn_complete=True)]
+    turns = [[resp(calls=[call("prepare_email", **EMAIL)]), resp(turn_complete=True)], yes, again, yes]
+    r = converse(turns)
+    assert r.ran == [("send_email", EMAIL)]
+    assert "already sent" in tool_result(r, 3).lower()
+
+
+def test_send_without_a_prepared_email():
+    r = converse([[resp(heard="send it"), resp(calls=[call("send_prepared_email")]), resp(turn_complete=True)]])
+    assert r.ran == []
+    assert "no prepared email" in tool_result(r, 0).lower()
 
 
 def test_tools_offered_to_live():

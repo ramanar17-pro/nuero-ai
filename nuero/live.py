@@ -29,8 +29,9 @@ LIVE_PROMPT = (
     "Call a tool whenever a request matches one. For open_app, use the app's full official name. "
     "Reply in one or two short spoken sentences, in English. "
     "Before calling shutdown_now, ask the owner to confirm and only call it after they say yes. "
-    "To send an email, use send_email (never write_text): collect who, the subject (may be empty) and "
-    "the message, then read them back and ask 'Shall I send it?'. Only call send_email after they say yes. "
+    "To send an email (never use write_text for it): collect who, the subject (may be empty) and the "
+    "message, call prepare_email, read it back and ask 'Shall I send it?', then wait for the answer. "
+    "Call send_prepared_email only after they say yes, and only once. "
     "When the owner says 'turn off' on its own, call turn_off."
 )
 
@@ -40,8 +41,20 @@ _EXTRA_TOOLS = [
     {"name": "cancel_shutdown", "description": "Cancel a shutdown that is counting down."},
     {"name": "turn_off", "description": "Stop listening and hide Nuero until the owner says 'Hey Nuero' again."},
 ]
+_SEND_EMAIL = next(d for d in DECLARATIONS if d["name"] == "send_email")
+PREPARE_EMAIL = {
+    "name": "prepare_email",
+    "description": "Prepare an email. Nothing is sent yet: read it back and ask 'Shall I send it?'.",
+    "parameters": _SEND_EMAIL["parameters"],
+}
+SEND_PREPARED_EMAIL = {
+    "name": "send_prepared_email",
+    "description": "Send the prepared email. Only after the owner said yes to the read-back.",
+}
 # Live answers questions itself, and confirms shutdown out loud instead of the old yes/no step.
-LIVE_DECLARATIONS = [d for d in DECLARATIONS if d["name"] not in ("answer_question", "shutdown")] + _EXTRA_TOOLS
+# Email is two steps so Nuero's code (not just the prompt) enforces "yes" first and "send once".
+LIVE_DECLARATIONS = [d for d in DECLARATIONS if d["name"] not in ("answer_question", "shutdown", "send_email")] + \
+    _EXTRA_TOOLS + [PREPARE_EMAIL, SEND_PREPARED_EMAIL]
 
 VERIFY_PASSKEY = {
     "name": "verify_passkey",
@@ -162,6 +175,9 @@ class LiveConversation:
         self._turn_checked = False
         self._passkey_session = False  # let in by passkey: don't re-check this conversation
         self._muted = False  # drop the answer meant for a voice that isn't the owner
+        self._draft = None  # prepared email waiting for "yes"
+        self._heard_since_draft = False
+        self._sent_emails: set[tuple] = set()
         async with self._client.aio.live.connect(model=self._model, config=self._config()) as session:
             self._started = True
             mic = self._mic_factory()
@@ -251,6 +267,8 @@ class LiveConversation:
         if content:
             if content.input_transcription and content.input_transcription.text:
                 self._heard += content.input_transcription.text
+                if self._draft is not None:
+                    self._heard_since_draft = True  # the owner answered the read-back
                 # Words heard before verification may be the passkey: never log them.
                 self._heard_private = self._heard_private or not self.verified
                 self._last_activity = self._clock()
@@ -289,12 +307,33 @@ class LiveConversation:
             elif fc.name == TURN_OFF:
                 self._turn_off_pending = True
                 result = "Turning off."
+            elif fc.name == PREPARE_EMAIL["name"]:
+                self._draft = {k: args.get(k, "") for k in ("to", "subject", "body")}
+                self._heard_since_draft = False
+                result = ("Prepared, not sent. Read back who, subject and message, ask 'Shall I send it?' "
+                          "and wait for the answer.")
+            elif fc.name == SEND_PREPARED_EMAIL["name"]:
+                result = await self._send_prepared_email()
             else:
                 log.info("Live action: %s %s", fc.name, args)
                 result = await asyncio.to_thread(self._run_action, fc.name, args)
             responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"result": result}))
         await session.send_tool_response(function_responses=responses)
         self._last_activity = self._clock()
+
+    async def _send_prepared_email(self) -> str:
+        if self._draft is None:
+            return "There is no prepared email. Prepare one first."
+        if not self._heard_since_draft:
+            return "Not sent: the owner hasn't answered yet. Ask 'Shall I send it?' and wait."
+        key = (self._draft["to"].lower(), self._draft["subject"], self._draft["body"])
+        draft, self._draft = self._draft, None
+        if key in self._sent_emails:
+            return "This exact email was already sent. Do not send it again."
+        log.info("Live action: send_email to %s", draft["to"])
+        result = await asyncio.to_thread(self._run_action, "send_email", draft)
+        self._sent_emails.add(key)
+        return result
 
     def _check_passkey(self, phrase: str) -> str:
         if self._verify is None:
