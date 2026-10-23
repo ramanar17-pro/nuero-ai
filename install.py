@@ -76,6 +76,14 @@ def download_vosk(url: str = VOSK_URL, target: Path = VOSK_DIR) -> None:
     print("Wake-word model ready.")
 
 
+def prepare_whisper() -> None:
+    from nuero.ears import WhisperTranscriber
+
+    print("Preparing the offline speech model (about 145 MB the first time)...")
+    WhisperTranscriber()(b"\x00\x00" * 1600)
+    print("Speech model ready.")
+
+
 def ask_api_key() -> None:
     from nuero.config import load_api_key, save_api_key
 
@@ -171,6 +179,7 @@ def main(argv=None) -> None:
         return
     install_requirements()
     download_vosk()
+    prepare_whisper()
     ask_api_key()
     enroll_voice()
     choose_passkey()

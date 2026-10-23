@@ -36,7 +36,7 @@ Python 3.11 desktop app, one process, two threads:
   `speaking`, `offline`, `hide`.
 
 ```
-① Wake (Vosk, offline) → ② Orb shows → ③ Ears (record + Google STT)
+① Wake (Vosk, offline) → ② Orb shows → ③ Ears (record + Whisper, offline)
   → ④ Voice lock (Resemblyzer, offline) → ⑤ Brain (Gemini) → ⑥ Action (our code)
   → ⑦ Voice (edge-tts) → orb hides
 ```
@@ -44,7 +44,7 @@ Python 3.11 desktop app, one process, two threads:
 | Part | Library / service | Internet | Cost |
 |---|---|---|---|
 | Wake word | `vosk` + `vosk-model-small-en-us-0.15` (~40 MB) | No | Free |
-| Speech → text | `SpeechRecognition` (`recognize_google`, no key) + `PyAudio` | Yes | Free |
+| Speech → text | `faster-whisper` (`base.en`, int8 CPU, offline) — mic capture via `SpeechRecognition` + `PyAudio`. (Google's unofficial free speech endpoint now rejects all requests with 400.) | No | Free |
 | Voice lock | `resemblyzer` (CPU PyTorch) | No | Free |
 | Brain | Google Gemini API free tier via `google-genai`, model `gemini-3.5-flash` (configurable) | Yes | Free tier |
 | Text → speech | `edge-tts` (default voice `en-US-AriaNeural`), played with `pygame.mixer` | Yes | Free |
@@ -131,7 +131,7 @@ knows the order of steps.
 ### 6.2 Ears (`ears.py`)
 - After the wake word: wait up to 5 s for speech to begin, record up to 15 s, and stop after
   1 s of silence.
-- Returns the transcript (via `recognize_google`, language `en-US`) and the raw audio, which
+- Returns the transcript (via Whisper `base.en`, offline, VAD filter on) and the raw audio, which
   the voice lock needs.
 - Nothing heard → return nothing and the pipeline goes back to idle silently.
 

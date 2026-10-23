@@ -50,9 +50,12 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
     from nuero.voice import Speaker
     from nuero.wake import WakeListener
 
+    ears = Ears(settings.listen_start_timeout_s, settings.listen_max_s)
+    # Load Whisper now so the first command isn't slow.
+    threading.Thread(target=ears.transcribe, args=(b"\x00\x00" * 1600,), daemon=True).start()
     return Pipeline(
         wake=WakeListener(VOSK_DIR),
-        ears=Ears(settings.listen_start_timeout_s, settings.listen_max_s),
+        ears=ears,
         lock=lock,
         brain=Brain.from_key(api_key, settings.gemini_model),
         speaker=Speaker(settings.voice),
