@@ -92,6 +92,21 @@ def test_live_factory_feeds_the_orb_voice_meter():
     assert factory(lambda n, a: "ok")._loudness == "METER"
 
 
+def test_talking_over_nuero_is_off_by_default():
+    # Real test on the laptop speaker: ~65% of Nuero's voice survived echo cancelling, so with nobody
+    # talking it "heard" interruptions, cut its own sentences and transcribed itself.
+    from nuero.config import Settings
+
+    assert Settings().interrupt_while_speaking is False
+    assert main.echo_for(Settings()) is None
+
+
+def test_talking_over_nuero_can_be_switched_on_later():
+    from nuero.config import Settings
+
+    assert main.echo_for(Settings(interrupt_while_speaking=True), make=lambda: "ECHO") == "ECHO"
+
+
 def test_no_live_model_means_classic_path():
     from nuero.config import Settings
 

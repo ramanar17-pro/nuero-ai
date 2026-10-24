@@ -10,5 +10,6 @@
   "live_voice": "Charon",
   "conversation_idle_s": 60,
   "owner_name": "Ramanar",
-  "home_city": "Trichy"
+  "home_city": "Trichy",
+  "interrupt_while_speaking": false
 }

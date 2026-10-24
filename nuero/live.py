@@ -201,6 +201,7 @@ class LiveConversation:
         self._speech_chunks = 0
         self._turn_checked = False
         self._strikes = 0  # failed voice checks in a row
+        self._answering = False  # from Nuero's first word until Gemini says the answer is complete
         self._muted = False  # drop the answer meant for a voice that isn't the owner
         self._draft = None  # prepared email waiting for "yes"
         self._heard_since_draft = False
@@ -238,7 +239,9 @@ class LiveConversation:
         barged = False  # someone spoke over Nuero during this reply
         while True:
             chunk = await mic.read()
-            busy = self._player.is_busy()
+            # "Busy" lasts the whole answer, not just while sound is playing: in pauses between
+            # sentences the mic used to open and Gemini heard Nuero's own voice (real test).
+            busy = self._answering or self._player.is_busy()
             if self._echo is not None:
                 chunk = self._echo.process(chunk, self._player.take_reference(len(chunk)))
                 if not busy:
@@ -254,6 +257,10 @@ class LiveConversation:
                         self._player.clear()
                         self._emit("listening")
                         barged = True
+                    if not barged:
+                        # Gemini hears silence while Nuero talks: traces of Nuero's own voice made it
+                        # transcribe itself, interrupt itself and break up (real log).
+                        chunk = bytes(len(chunk))
             elif busy:
                 # No echo cancelling: the laptop mic would hear Nuero's own voice; send silence instead.
                 chunk = bytes(len(chunk))
@@ -310,6 +317,7 @@ class LiveConversation:
         if r.data:
             await self._check_speaker(session)
             if not self._muted:
+                self._answering = True
                 self._emit("speaking")
                 self._player.play(r.data)
             self._last_activity = self._clock()
@@ -325,7 +333,9 @@ class LiveConversation:
             if content.interrupted:
                 self._player.clear()
                 self._muted = False
+                self._answering = False
             if content.turn_complete:
+                self._answering = False
                 if self._heard and not self._heard_private:
                     log.info("Heard: %r", self._heard.strip())
                 self._heard_private = False

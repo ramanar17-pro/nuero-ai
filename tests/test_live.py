@@ -449,6 +449,18 @@ def test_someone_speaking_over_nuero_stops_it():
     assert "listening" in r.states
 
 
+ECHO_LEFTOVER = b"\xfa\x00" * 1600  # rms 250: a trace of Nuero's own voice after echo cancelling
+
+
+def test_gemini_never_hears_nuero_talking_to_itself():
+    # Real log: Live transcribed Nuero's own words ("Shall I send it?", "Would you like me to
+    # prepare...") as if the owner said them, kept interrupting itself and the voice broke up.
+    r = converse_with_echo([ECHO_LEFTOVER] * 6)
+    sent_while_speaking = r.session.sent_audio[1:6]
+    assert sent_while_speaking and all(c == bytes(len(c)) for c in sent_while_speaking)
+    assert r.player.cleared == 0
+
+
 def test_nuero_does_not_interrupt_itself():
     # Its own voice is removed by the echo canceller: only quiet is left.
     r = converse_with_echo([QUIET] * 8)
@@ -492,6 +504,30 @@ def test_owner_voice_level_reaches_the_orb():
     )
     convo.run(b"WAKE")
     assert heard and max(heard) > 0.5
+
+
+def test_mic_stays_muted_through_pauses_until_the_answer_is_complete():
+    # Real test: in a pause between sentences the mic opened, Gemini heard Nuero's own "come"
+    # and cut the story off.
+    class PausingSession(FakeSession):
+        async def receive(self):
+            yield resp(data=b"FIRST SENTENCE")
+            while len(self.sent_audio) < 8:  # a pause: the speaker is quiet, but the answer isn't over
+                await asyncio.sleep(0.001)
+            self.during_pause = list(self.sent_audio[2:8])
+            yield resp(data=b"SECOND SENTENCE")
+            yield resp(turn_complete=True)
+            await asyncio.sleep(3600)
+
+    clock = Clock()
+    session = PausingSession([])
+    convo = LiveConversation(
+        client=FakeClient(session), model="m", mic_factory=lambda: FakeMic(clock, SPEECH),
+        player=FakePlayer(busy_checks=1), run_action=lambda n, a: "ok", emit=lambda s: None,
+        idle_seconds=12, clock=clock,
+    )
+    convo.run(b"WAKE")
+    assert all(c == bytes(len(c)) for c in session.during_pause)
 
 
 def test_interruption_clears_queued_voice():

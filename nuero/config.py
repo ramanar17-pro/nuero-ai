@@ -22,6 +22,9 @@ class Settings:
     conversation_idle_s: float = 60  # close the live talk after this much quiet
     owner_name: str = "Ramanar"  # Nuero calls the owner "sir" or "Mr <owner_name>"
     home_city: str = "Trichy"  # weather when no place is named
+    # Listen while Nuero talks (echo cancelling + "talk over Nuero"). Off: on the laptop's own
+    # speaker ~65% of Nuero's voice leaked into the mic and it interrupted itself. Try it with a headset.
+    interrupt_while_speaking: bool = False
 
 
 def load_settings(path: Path = ROOT / "settings.json") -> Settings:

@@ -103,6 +103,19 @@ def prepare_clips(settings, client, clips: dict) -> None:
     )
 
 
+def echo_for(settings, make=None):
+    """Echo cancelling only when listening-while-talking is switched on (see Settings)."""
+    if not settings.interrupt_while_speaking:
+        return None
+    try:
+        if make is None:
+            from nuero.echo import EchoCanceller as make
+        return make()
+    except Exception:
+        logging.getLogger("nuero").warning("Echo cancelling unavailable", exc_info=True)
+        return None
+
+
 def make_live_factory(settings, client, player, emit, clips=None, echo=None, loudness=None):
     """Returns run_action -> LiveConversation, or None when no live model is configured."""
     if not settings.live_model:
@@ -138,14 +151,8 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     speaker = Speaker(settings.voice)
     threading.Thread(target=warm_up, args=(ears, lock, speaker), daemon=True).start()
     client = genai.Client(api_key=api_key)
-    from nuero.echo import EchoCanceller
-
     clips: dict = {}
-    try:
-        echo = EchoCanceller()  # one instance: it stays tuned to the room between conversations
-    except Exception:
-        logging.getLogger("nuero").warning("Echo cancelling unavailable", exc_info=True)
-        echo = None
+    echo = echo_for(settings)  # one instance: it stays tuned to the room between conversations
     live_factory = make_live_factory(
         settings, client, AudioPlayer(loudness=loudness), bridge.state.emit, clips, echo, loudness,
     )
