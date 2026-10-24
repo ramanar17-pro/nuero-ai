@@ -103,7 +103,7 @@ def prepare_clips(settings, client, clips: dict) -> None:
     )
 
 
-def make_live_factory(settings, client, player, emit, clips=None, echo=None):
+def make_live_factory(settings, client, player, emit, clips=None, echo=None, loudness=None):
     """Returns run_action -> LiveConversation, or None when no live model is configured."""
     if not settings.live_model:
         return None
@@ -117,13 +117,13 @@ def make_live_factory(settings, client, player, emit, clips=None, echo=None):
             client=client, model=settings.live_model, mic_factory=Microphone, player=player,
             run_action=run_action, emit=emit, idle_seconds=settings.conversation_idle_s,
             voice=settings.live_voice, owner_name=settings.owner_name, intruder_audio=clips.get("intruder"),
-            echo_canceller=echo,
+            echo_canceller=echo, loudness=loudness,
         )
 
     return factory
 
 
-def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
+def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     from google import genai
 
     from nuero.actions.writing import capture_foreground
@@ -146,7 +146,9 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge):
     except Exception:
         logging.getLogger("nuero").warning("Echo cancelling unavailable", exc_info=True)
         echo = None
-    live_factory = make_live_factory(settings, client, AudioPlayer(), bridge.state.emit, clips, echo)
+    live_factory = make_live_factory(
+        settings, client, AudioPlayer(loudness=loudness), bridge.state.emit, clips, echo, loudness,
+    )
     if live_factory:
         threading.Thread(target=prepare_clips, args=(settings, client, clips), daemon=True).start()
     return Pipeline(
@@ -176,11 +178,13 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
 
+    from nuero.audio_io import Loudness
     from nuero.orb.window import OrbWindow
     from nuero.tray import Tray
     from nuero.voicelock import VoiceLock, resemblyzer_embedder
 
-    orb = OrbWindow(settings.orb_size, settings.orb_margin)
+    loudness = Loudness()  # the owner's voice and Nuero's voice, so the drop reacts to sound
+    orb = OrbWindow(settings.orb_size, settings.orb_margin, level_source=loudness.read)
     bridge = Bridge()
     bridge.state.connect(orb.set_state)
     lock = VoiceLock(
@@ -189,7 +193,7 @@ def main() -> int:
     )
 
     api_key = load_api_key()
-    pipeline = build_pipeline(settings, api_key, lock, bridge) if api_key and VOSK_DIR.is_dir() else None
+    pipeline = build_pipeline(settings, api_key, lock, bridge, loudness) if api_key and VOSK_DIR.is_dir() else None
 
     def set_paused(paused: bool) -> None:
         if pipeline:

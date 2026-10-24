@@ -1,6 +1,38 @@
 import asyncio
 
-from nuero.audio_io import AudioPlayer, Microphone
+from nuero.audio_io import AudioPlayer, Loudness, Microphone
+
+LOUD = b"\x00\x10" * 1600
+SILENT = b"\x00\x00" * 1600
+
+
+def test_loudness_rises_with_voice_and_fades_after():
+    clock = Clock()
+    meter = Loudness(clock=clock)
+    assert meter.read() == 0.0
+    for _ in range(5):
+        meter.update(LOUD)
+    loud = meter.read()
+    assert loud > 0.8
+    clock.t += 1.0  # nothing heard for a second: fades on its own
+    assert meter.read() < 0.1 * loud
+
+
+def test_loudness_falls_gently_on_silence():
+    meter = Loudness(clock=Clock())
+    for _ in range(5):
+        meter.update(LOUD)
+    meter.update(SILENT)
+    assert 0.3 < meter.read() < 0.95  # settles smoothly, no sudden drop
+
+
+def test_player_reports_how_loud_nuero_speaks():
+    meter = Loudness(clock=Clock())
+    player = AudioPlayer(open_stream=FakeOutput, loudness=meter)
+    player.play(b"\x00\x10" * 2400)
+    player.wait_done(timeout=2)
+    assert meter.read() > 0.3
+    player.close()
 
 
 class FakeOutput:

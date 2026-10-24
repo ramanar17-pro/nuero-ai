@@ -85,6 +85,13 @@ def test_live_factory_shares_one_echo_canceller():
     assert factory(lambda n, a: "ok")._echo == "ECHO"  # stays tuned to the room between conversations
 
 
+def test_live_factory_feeds_the_orb_voice_meter():
+    from nuero.config import Settings
+
+    factory = main.make_live_factory(Settings(), client=None, player=None, emit=print, loudness="METER")
+    assert factory(lambda n, a: "ok")._loudness == "METER"
+
+
 def test_no_live_model_means_classic_path():
     from nuero.config import Settings
 

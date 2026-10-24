@@ -1,66 +1,33 @@
-"""Frameless, click-through orb that floats just above the taskbar."""
-from PySide6.QtCore import QAbstractAnimation, QElapsedTimer, QPointF, QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QRadialGradient
+"""Frameless, click-through water-drop orb, centred just above the taskbar.
+
+It reacts to sound: the owner's voice while listening, Nuero's own voice while speaking.
+"""
+import ctypes
+import math
+
+from PySide6.QtCore import QAbstractAnimation, QElapsedTimer, QPropertyAnimation, Qt, QTimer
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
-from nuero.orb.n_layer import draw_n
-from nuero.orb.waves import draw_waves, pulse
+from nuero.orb.drop import draw_drop
 
-# Seconds per full turn: (N coin spin, waves). Waves turn counter-clockwise.
-SPEEDS = {
-    "awake": (4.0, 9.0),  # on screen between commands, until "turn off"
-    "doze": (6.0, 14.0),  # conversation closed after quiet: dimmed, say "Hey Nuero" again
-    "listening": (2.5, 6.0),
-    "thinking": (1.0, 3.0),
-    "speaking": (2.5, 6.0),
-    "offline": (2.5, 6.0),
-}
 HIDE_DELAY_MS = 2000
 DOZE_OPACITY = 0.4
 FADE_IN_MS = 200
 FADE_OUT_MS = 300
 FRAME_MS = 16
+GRAB_MS = 150  # how often the screen behind the drop is looked at, for the magnifying effect
+WDA_EXCLUDEFROMCAPTURE = 0x11  # Windows: keep this window out of screen captures (and out of its own view)
 
 
 def orb_position(available: tuple[int, int, int, int], size: int, margin: int) -> tuple[int, int]:
+    """Centred horizontally, just above the taskbar."""
     x, y, width, height = available
-    return x + width - size - margin, y + height - size - margin
-
-
-def advance(angle: float, period_s: float, dt_s: float) -> float:
-    return (angle + 360.0 * dt_s / period_s) % 360.0
-
-
-def draw_base(painter, center: QPointF, radius: float) -> None:
-    gradient = QRadialGradient(center, radius)
-    gradient.setColorAt(0.0, QColor(10, 60, 170))
-    gradient.setColorAt(0.7, QColor(4, 25, 90))
-    gradient.setColorAt(1.0, QColor(2, 8, 35))
-    painter.setPen(QPen(QColor(215, 218, 225), radius * 0.07))
-    painter.setBrush(gradient)
-    painter.drawEllipse(center, radius, radius)
-
-
-def render_orb(painter, size: int, n_angle: float, wave_angle: float, glow: float, grey: bool) -> None:
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    center = QPointF(size / 2, size / 2)
-    radius = size * 0.46
-    draw_base(painter, center, radius)
-    painter.save()
-    clip = QPainterPath()
-    clip.addEllipse(center, radius * 0.95, radius * 0.95)
-    painter.setClipPath(clip)
-    draw_waves(painter, center, radius * 0.95, wave_angle, glow)
-    draw_n(painter, center, size * 0.36, n_angle)
-    painter.restore()
-    if grey:
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(110, 110, 110, 170))
-        painter.drawEllipse(center, radius, radius)
+    return x + (width - size) // 2, y + height - size - margin
 
 
 class OrbWindow(QWidget):
-    def __init__(self, size: int = 110, margin: int = 16):
+    def __init__(self, size: int = 220, margin: int = 8, level_source=lambda: 0.0, grab_screen: bool = True):
         flags = (
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
@@ -73,14 +40,18 @@ class OrbWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setFixedSize(size, size)
         self._margin = margin
+        self._level_source = level_source  # 0..1: how loud the voice is right now
         self.state = "idle"
-        self.n_angle = 0.0
-        self.wave_angle = 0.0
         self._elapsed = 0.0
+        self._behind = None  # what is on screen behind the drop
         self._clock = QElapsedTimer()
         self._frame_timer = QTimer(self)
         self._frame_timer.setInterval(FRAME_MS)
         self._frame_timer.timeout.connect(self._tick)
+        self._grab_timer = QTimer(self)
+        self._grab_timer.setInterval(GRAB_MS)
+        self._grab_timer.timeout.connect(self._grab_behind)
+        self._grab_screen = grab_screen
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self._fade_out)
@@ -100,20 +71,21 @@ class OrbWindow(QWidget):
             self._fade_in()
         self.update()
 
-    def advance_frame(self, dt: float) -> None:
-        n_period, wave_period = SPEEDS.get(self.state, SPEEDS["listening"])
-        self.n_angle = advance(self.n_angle, n_period, dt)
-        self.wave_angle = advance(self.wave_angle, -wave_period, dt)
-        self._elapsed += dt
+    def current_level(self) -> float:
+        if self.state == "thinking":  # no sound while thinking, but the colours keep swirling
+            return 0.35 + 0.15 * math.sin(2 * math.pi * 1.2 * self._elapsed)
+        if self.state in ("doze", "offline"):
+            return 0.0
+        return max(0.0, min(1.0, self._level_source()))
 
     def paintEvent(self, event) -> None:
-        glow = pulse(self._elapsed) if self.state == "speaking" else 0.0
+        offline = self.state == "offline"
         if self.state == "doze":
-            # Draw the whole orb first, then dim it once (dimming each overlapping layer adds up).
+            # Draw the whole drop first, then dim it once (dimming each overlapping layer adds up).
             image = QImage(self.size(), QImage.Format.Format_ARGB32_Premultiplied)
             image.fill(Qt.GlobalColor.transparent)
             layer = QPainter(image)
-            render_orb(layer, self.width(), self.n_angle, self.wave_angle, glow, False)
+            draw_drop(layer, self.width(), self._elapsed, 0.0, self._behind)
             layer.end()
             painter = QPainter(self)
             painter.setOpacity(DOZE_OPACITY)
@@ -121,8 +93,22 @@ class OrbWindow(QWidget):
             painter.end()
             return
         painter = QPainter(self)
-        render_orb(painter, self.width(), self.n_angle, self.wave_angle, glow, self.state == "offline")
+        draw_drop(painter, self.width(), self._elapsed, self.current_level(), self._behind, grey=offline)
         painter.end()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        try:  # hide this window from screen captures, so it can look at the screen behind itself
+            ctypes.windll.user32.SetWindowDisplayAffinity(int(self.winId()), WDA_EXCLUDEFROMCAPTURE)
+        except (AttributeError, OSError):
+            self._grab_screen = False  # not Windows / too old: plain glass instead of magnifying
+
+    def _grab_behind(self) -> None:
+        if not self._grab_screen or not self.isVisible():
+            return
+        shot = QGuiApplication.primaryScreen().grabWindow(0, self.x(), self.y(), self.width(), self.height())
+        if not shot.isNull():
+            self._behind = shot.toImage().scaled(self.width(), self.height())
 
     def _place(self) -> None:
         screen = QGuiApplication.primaryScreen().availableGeometry()
@@ -136,6 +122,8 @@ class OrbWindow(QWidget):
             self.show()
             self._clock.start()
             self._frame_timer.start()
+            if self._grab_screen:
+                self._grab_timer.start()
         self._animate_to(1.0, FADE_IN_MS)
 
     def _fade_out(self) -> None:
@@ -154,9 +142,10 @@ class OrbWindow(QWidget):
 
     def _finish_hide(self) -> None:
         self._frame_timer.stop()
+        self._grab_timer.stop()
         self.hide()
         self.state = "idle"
 
     def _tick(self) -> None:
-        self.advance_frame(self._clock.restart() / 1000.0)
+        self._elapsed += self._clock.restart() / 1000.0
         self.update()

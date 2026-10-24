@@ -317,3 +317,15 @@ slow and misheard often (log examples: "and you're done off." for "turn off").
   Live reads the email back and sends only after "yes".
 - Live voice fixed to Charon; Nuero addresses the owner as "sir" and sometimes "Mr Ramanar".
 - Different voice mid-conversation (2+ s of speech, checked before acting/answering) → passkey.
+
+### 14.2 The orb, v2: a water drop (2026-10-24)
+Replaces the logo orb (N + waves + silver rim), chosen by the owner after live previews:
+- A small, perfectly round, dense 3D water drop (`nuero/orb/drop.py`), centred just above the
+  taskbar. No letter, no rim, no glitter, no white glow.
+- Realism: the screen behind it is shown magnified inside (the window excludes itself from screen
+  capture with `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`), a dark curved edge, one small
+  sharp highlight, and a shadow with focused light inside it.
+- Siri-style lights (magenta, blue, cyan, purple) swirl inside, mixed so they stay coloured.
+- Reacts to sound through one shared `Loudness` meter: the owner's voice (mic, after echo
+  cancelling) and Nuero's voice (speaker). Louder = stronger colours, faster swirl, heartbeat swell.
+  Thinking swirls on its own; doze is dimmed; offline is grey.

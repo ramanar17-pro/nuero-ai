@@ -1,8 +1,8 @@
 {
   "voice": "en-US-ChristopherNeural",
   "gemini_model": "gemini-3.5-flash",
-  "orb_size": 110,
-  "orb_margin": 16,
+  "orb_size": 220,
+  "orb_margin": 8,
   "voice_match_threshold": 0.62,
   "listen_start_timeout_s": 5,
   "listen_max_s": 15,

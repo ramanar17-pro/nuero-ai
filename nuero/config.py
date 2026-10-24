@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 class Settings:
     voice: str = "en-US-ChristopherNeural"  # backup voice when Live is unavailable (male, like Charon)
     gemini_model: str = "gemini-3.5-flash"
-    orb_size: int = 110
-    orb_margin: int = 16
+    orb_size: int = 220  # the water-drop window (the drop itself is about half of it)
+    orb_margin: int = 8  # gap above the taskbar
     voice_match_threshold: float = 0.62
     listen_start_timeout_s: float = 5
     listen_max_s: float = 15

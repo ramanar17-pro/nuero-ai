@@ -1,14 +1,37 @@
 """Streaming microphone input (16 kHz) and speaker output (24 kHz) for live conversations."""
 import asyncio
 import audioop
+import math
 import threading
 import time
 from collections import deque
+
+import numpy as np
 
 MIC_RATE = 16000
 MIC_CHUNK_FRAMES = 1600  # 100 ms
 SPEAKER_RATE = 24000
 MAX_REFERENCE_BYTES = MIC_RATE * 2 * 3  # 3 s of what was played, for the echo canceller
+
+
+class Loudness:
+    """How loud the voice is right now (0..1), for the orb. Fades by itself when nothing is heard."""
+
+    def __init__(self, floor: float = 40.0, full: float = 900.0, fade_s: float = 0.25, clock=time.monotonic):
+        self._floor, self._full, self._fade_s, self._clock = floor, full, fade_s, clock
+        self._value = 0.0
+        self._at = clock()
+
+    def update(self, chunk: bytes) -> None:
+        samples = np.frombuffer(chunk[: len(chunk) // 2 * 2], dtype=np.int16).astype(np.float32)
+        rms = float(np.sqrt(np.mean(samples ** 2))) if samples.size else 0.0
+        target = min(1.0, max(0.0, (rms - self._floor) / self._full))
+        old = self.read()
+        self._value = old + (target - old) * (0.6 if target > old else 0.3)  # quick up, gentle down
+        self._at = self._clock()
+
+    def read(self) -> float:
+        return self._value * math.exp(-(self._clock() - self._at) / self._fade_s)
 
 
 def _open_speaker():
@@ -28,8 +51,9 @@ def _open_mic():
 class AudioPlayer:
     """Plays audio chunks in a background thread as they arrive."""
 
-    def __init__(self, open_stream=_open_speaker, clock=time.monotonic, tail_s=0.4, start=True):
+    def __init__(self, open_stream=_open_speaker, clock=time.monotonic, tail_s=0.4, start=True, loudness=None):
         self._stream = open_stream()
+        self._loudness = loudness  # tells the orb how loud Nuero is speaking
         self._clock = clock
         self._tail_s = tail_s
         self._chunks: deque[bytes] = deque()
@@ -93,6 +117,8 @@ class AudioPlayer:
                 chunk = self._chunks.popleft()
                 self._writing = True
             self._stream.write(chunk)
+            if self._loudness is not None:
+                self._loudness.update(chunk)
             whole = chunk[: len(chunk) // 2 * 2]  # whole 16-bit samples only; never let this stop playback
             played, self._resample_state = audioop.ratecv(whole, 2, 1, SPEAKER_RATE, MIC_RATE, self._resample_state)
             with self._cond:

@@ -451,6 +451,27 @@ def test_leftover_echo_is_never_used_to_judge_the_voice():
     assert checked == []
 
 
+def test_owner_voice_level_reaches_the_orb():
+    from nuero.audio_io import Loudness
+
+    clock = Clock()
+    meter = Loudness(clock=clock)
+    heard = []
+
+    class Meter:
+        def update(self, chunk):
+            meter.update(chunk)
+            heard.append(meter.read())
+
+    convo = LiveConversation(
+        client=FakeClient(FakeSession([])), model="m", mic_factory=lambda: FakeMic(clock, SPEECH),
+        player=FakePlayer(), run_action=lambda n, a: "ok", emit=lambda s: None, idle_seconds=3, clock=clock,
+        loudness=Meter(),
+    )
+    convo.run(b"WAKE")
+    assert heard and max(heard) > 0.5
+
+
 def test_interruption_clears_queued_voice():
     r = converse([[resp(data=b"A"), resp(interrupted=True), resp(turn_complete=True)]])
     assert r.player.cleared == 1

@@ -131,7 +131,7 @@ async def record_sentence(client, model: str, voice: str, text: str) -> bytes:
 class LiveConversation:
     def __init__(self, client, model, mic_factory, player, run_action, emit,
                  idle_seconds=60, clock=time.monotonic, voice=None, owner_name=None, intruder_audio=None,
-                 echo_canceller=None):
+                 echo_canceller=None, loudness=None):
         self._client = client
         self._model = model
         self._mic_factory = mic_factory
@@ -144,6 +144,7 @@ class LiveConversation:
         self._owner_name = owner_name
         self._intruder_audio = intruder_audio  # "Oops, this is not <owner>." recorded in the same voice
         self._echo = echo_canceller  # removes Nuero's own voice from the mic, so it can listen while talking
+        self._loudness = loudness  # tells the orb how loud the owner is speaking
 
     def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None,
             adopt_voice=None) -> str:
@@ -263,6 +264,8 @@ class LiveConversation:
                 return
 
     def _remember(self, chunk: bytes) -> None:
+        if self._loudness is not None:
+            self._loudness.update(chunk)  # the orb reacts to the owner's voice
         if _rms(chunk) > SPEECH_RMS:
             self._speech_chunks += 1
         self._utterance += chunk

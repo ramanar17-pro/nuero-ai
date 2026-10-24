@@ -1,57 +1,58 @@
-import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage
 
-from nuero.orb.window import OrbWindow, advance, orb_position, render_orb
-
-
-def test_orb_position_bottom_right_above_taskbar():
-    assert orb_position((0, 0, 1920, 1032), 110, 16) == (1794, 906)
+from nuero.orb.window import OrbWindow, orb_position
 
 
-def test_advance_wraps_and_reverses():
-    assert advance(350, 2.5, 0.25) == pytest.approx(26)
-    assert advance(10, -6.0, 0.5) == pytest.approx(340)
+def make(level=0.0):
+    return OrbWindow(220, 8, level_source=lambda: level, grab_screen=False)
 
 
-def render(grey):
-    image = QImage(110, 110, QImage.Format.Format_ARGB32)
+def snapshot(orb):
+    image = QImage(220, 220, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(image)
-    render_orb(painter, 110, n_angle=0, wave_angle=0, glow=0, grey=grey)
-    painter.end()
+    orb.render(image)
     return image
 
 
-def test_render_orb_draws_round_blue_orb(qapp):
-    image = render(grey=False)
-    center = image.pixelColor(55, 55)
-    assert center.alpha() > 200
-    assert center.blue() >= center.red()
-    assert image.pixelColor(0, 0).alpha() == 0
+def test_orb_sits_centred_just_above_the_taskbar():
+    assert orb_position((0, 0, 1920, 1032), 220, 8) == (850, 804)
 
 
-def test_offline_orb_is_grey(qapp):
-    normal = render(grey=False).pixelColor(30, 55)
-    grey = render(grey=True).pixelColor(30, 55)
-    assert abs(grey.blue() - grey.red()) < abs(normal.blue() - normal.red())
+def test_window_is_a_click_through_tool_window(qapp):
+    flags = make().windowFlags()
+    assert flags & Qt.WindowType.WindowTransparentForInput
+    assert flags & Qt.WindowType.WindowStaysOnTopHint
+    assert flags & Qt.WindowType.FramelessWindowHint
 
 
-def test_window_shows_on_listening_and_spins_faster_when_thinking(qapp):
-    orb = OrbWindow(110, 16)
+def test_drop_follows_the_voice_level(qapp):
+    orb = make(level=0.8)
     orb.set_state("listening")
-    assert orb.isVisible()
-    orb.advance_frame(0.1)
-    listening_step = orb.n_angle
-    orb.n_angle = 0.0
+    assert orb.current_level() == 0.8
+    orb.set_state("speaking")
+    assert orb.current_level() == 0.8
+    orb._finish_hide()
+
+
+def test_thinking_moves_on_its_own(qapp):
+    orb = make(level=0.0)
     orb.set_state("thinking")
-    orb.advance_frame(0.1)
-    assert orb.n_angle > listening_step
+    assert orb.current_level() > 0.1  # no sound while thinking, but the colours still swirl
+    orb._finish_hide()
+
+
+def test_shows_a_water_drop(qapp):
+    orb = make()
+    orb.set_state("listening")
+    image = snapshot(orb)
+    assert image.pixelColor(110, 110).alpha() > 150
+    assert image.pixelColor(2, 2).alpha() == 0
     orb._finish_hide()
 
 
 def test_orb_stays_on_screen_after_a_reply(qapp):
-    orb = OrbWindow(110, 16)
+    orb = make()
     orb.set_state("speaking")
     orb.set_state("hide")
     assert orb.isVisible()
@@ -61,20 +62,28 @@ def test_orb_stays_on_screen_after_a_reply(qapp):
 
 
 def test_doze_keeps_the_orb_visible_but_dimmed(qapp):
-    orb = OrbWindow(110, 16)
+    orb = make()
     orb.set_state("listening")
+    bright = snapshot(orb).pixelColor(110, 110).alpha()
     orb.set_state("doze")
-    assert orb.isVisible()
-    assert orb.state == "doze"
-    image = QImage(110, 110, QImage.Format.Format_ARGB32)
-    image.fill(Qt.GlobalColor.transparent)
-    orb.render(image)
-    assert image.pixelColor(55, 55).alpha() < 160  # see-through, not solid
+    assert orb.isVisible() and orb.state == "doze"
+    assert snapshot(orb).pixelColor(110, 110).alpha() < 0.6 * bright
+    orb._finish_hide()
+
+
+def test_offline_drop_is_grey(qapp):
+    orb = make(level=0.6)
+    orb.set_state("listening")
+    c = snapshot(orb).pixelColor(110, 110)
+    orb.set_state("offline")
+    g = snapshot(orb).pixelColor(110, 110)
+    spread = lambda col: max(col.red(), col.green(), col.blue()) - min(col.red(), col.green(), col.blue())
+    assert spread(g) < spread(c)
     orb._finish_hide()
 
 
 def test_sleep_waits_then_hides(qapp):
-    orb = OrbWindow(110, 16)
+    orb = make()
     orb.set_state("speaking")
     orb.set_state("sleep")
     assert orb.isVisible()
@@ -82,10 +91,3 @@ def test_sleep_waits_then_hides(qapp):
     orb._finish_hide()
     assert not orb.isVisible()
     assert orb.state == "idle"
-
-
-def test_window_is_click_through_tool_window(qapp):
-    flags = OrbWindow(110, 16).windowFlags()
-    assert flags & Qt.WindowType.WindowTransparentForInput
-    assert flags & Qt.WindowType.WindowStaysOnTopHint
-    assert flags & Qt.WindowType.FramelessWindowHint
