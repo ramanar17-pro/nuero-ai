@@ -64,6 +64,41 @@ def test_wrong_or_partial_passkey_still_rejected(tmp_path, heard):
     assert not check_passkey(heard, path)
 
 
+def reversible():
+    # stand-ins for Windows' encryption (DPAPI), so tests don't depend on the account
+    return dict(protect=lambda b: b[::-1], unprotect=lambda b: b[::-1])
+
+
+@pytest.mark.parametrize("heard", ["blue tiger singing", "blue tigers singin", "Blue tigers, singing please"])
+def test_small_mishearings_of_the_passkey_are_accepted(tmp_path, heard):
+    # Real log: the owner's correct passkey was rejected 3 times and Nuero locked.
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tigers singing", path, **reversible())
+    assert check_passkey(heard, path, **reversible())
+
+
+@pytest.mark.parametrize("heard", ["red lions dancing", "blue", "blue tigers", "green tigers swimming"])
+def test_wrong_passkeys_still_rejected(tmp_path, heard):
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tigers singing", path, **reversible())
+    assert not check_passkey(heard, path, **reversible())
+
+
+def test_passkey_file_keeps_no_readable_passkey(tmp_path):
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tigers singing", path, **reversible())
+    assert "blue" not in path.read_text() and "tigers" not in path.read_text()
+
+
+def test_closeness_score_for_the_log(tmp_path):
+    from nuero.voicelock import passkey_closeness
+
+    path = tmp_path / "passkey.json"
+    save_passkey("blue tigers singing", path, **reversible())
+    assert passkey_closeness("blue tiger singing", path, **reversible()) > 0.9
+    assert passkey_closeness("red lions dancing", path, **reversible()) < 0.6
+
+
 def test_old_passkey_files_still_work(tmp_path):
     import json
 

@@ -89,6 +89,7 @@ MIN_CHECK_SECONDS = 1.5  # shorter phrases ("yes", "okay") are too short to judg
 # never 3 chunks in a row above 200 - so 350 for 0.4 s keeps a safe margin.
 BARGE_RMS = 350
 BARGE_CHUNKS = 4
+STRIKES_FOR_OOPS = 2  # one unlucky score must not throw the owner out
 MAX_UTTERANCE_BYTES = 16000 * 2 * 15
 _RESULTS = {
     "ok": "Correct. The owner is verified. Say welcome back in a few words and help them.",
@@ -199,6 +200,7 @@ class LiveConversation:
         self._utterance = bytearray()  # the speaker's latest words, for the voice check
         self._speech_chunks = 0
         self._turn_checked = False
+        self._strikes = 0  # failed voice checks in a row
         self._muted = False  # drop the answer meant for a voice that isn't the owner
         self._draft = None  # prepared email waiting for "yes"
         self._heard_since_draft = False
@@ -243,6 +245,8 @@ class LiveConversation:
                     barged = False
                     self._remember(chunk)
                 else:
+                    # Audio from while Nuero talks is never judged: it mixes in Nuero's own voice
+                    # (real log: the owner scored 0.58 that way and wrongly heard "Oops").
                     self._last_activity = self._clock()
                     loud_run = loud_run + 1 if _rms(chunk) > BARGE_RMS else 0
                     if loud_run >= BARGE_CHUNKS and not barged:  # someone is talking over Nuero
@@ -250,8 +254,6 @@ class LiveConversation:
                         self._player.clear()
                         self._emit("listening")
                         barged = True
-                    if barged:
-                        self._remember(chunk)  # their words; leftover echo alone is never judged
             elif busy:
                 # No echo cancelling: the laptop mic would hear Nuero's own voice; send silence instead.
                 chunk = bytes(len(chunk))
@@ -283,6 +285,11 @@ class LiveConversation:
         self._utterance.clear()
         self._speech_chunks = 0
         if await asyncio.to_thread(self._speaker_check, audio):
+            self._strikes = 0
+            return
+        self._strikes += 1
+        if self._strikes < STRIKES_FOR_OOPS:
+            log.info("Voice didn't match (%d of %d): not acting on it yet", self._strikes, STRIKES_FOR_OOPS)
             return
         log.info("Different voice detected: saying oops and turning off")
         self.verified = False

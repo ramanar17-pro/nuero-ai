@@ -15,7 +15,8 @@ MAX_BUFFER_BYTES = SAMPLE_RATE * 2 * 20  # 20 seconds of 16-bit mono
 # "nuero" is not in Vosk's vocabulary; these sound the same.
 GRAMMAR = ["hey neuro", "hey nero", "[unk]"]
 
-_WAKE_IN_RESULT = re.compile(r"\bhey (neuro|nero)\b")
+# "Nuero" alone counts: the "hey" is often lost (real log: ~10 misses heard as just "nero"/"neuro").
+_WAKE_IN_RESULT = re.compile(r"\b(neuro|nero)\b")
 # Includes Whisper's real misspellings of "Nuero" ("new arrow", "Nwiro").
 _WAKE_PREFIX = re.compile(
     r"\b(hey|hi|hay|a)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru|nuro|nwiro|newro|new arrow)\b[\s,.!?]*",
@@ -53,7 +54,7 @@ def detect(chunks: Iterable[bytes], recognizer, should_stop: Callable[[], bool])
             if is_wake(text):
                 log.info("Wake word heard")
                 return bytes(buffer)
-            if "hey" in text.split() or "neuro" in text or "nero" in text:
+            if "hey" in text.split():
                 log.info("Almost heard the wake word: %r", text)  # helps explain "Nuero didn't respond"
             buffer.clear()
     return None

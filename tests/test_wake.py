@@ -47,7 +47,9 @@ def test_detect_returns_none_when_audio_ends():
 
 @pytest.mark.parametrize(
     "text, expected",
-    [("hey neuro", True), ("[unk] hey nero", True), ("hey", False), ("", False), ("neuro", False)],
+    [("hey neuro", True), ("[unk] hey nero", True), ("hey", False), ("", False),
+     # Real log: "Hey Nuero" was heard as just "nero" / "neuro" about 10 times and ignored.
+     ("neuro", True), ("nero", True), ("neuro [unk]", True), ("[unk] nero", True)],
 )
 def test_is_wake(text, expected):
     assert is_wake(text) is expected

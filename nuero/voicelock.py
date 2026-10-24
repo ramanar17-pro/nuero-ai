@@ -1,4 +1,5 @@
 """Owner voice check, spoken passkey, and lockout after repeated wrong passkeys."""
+import difflib
 import hashlib
 import hmac
 import json
@@ -36,10 +37,29 @@ def hash_passkey(text: str, salt: bytes) -> bytes:
     return hashlib.scrypt(normalize_passkey(text).encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
 
 
-def save_passkey(text: str, path: Path) -> None:
+def _dpapi_protect(data: bytes) -> bytes:
+    import win32crypt
+
+    return win32crypt.CryptProtectData(data, None, None, None, None, 0)
+
+
+def _dpapi_unprotect(blob: bytes) -> bytes:
+    import win32crypt
+
+    return win32crypt.CryptUnprotectData(blob, None, None, None, 0)[1]
+
+
+def save_passkey(text: str, path: Path, protect=_dpapi_protect, unprotect=None) -> None:
     salt = os.urandom(16)
-    # "letters" (length only) lets check_passkey find the passkey inside a longer sentence quickly.
-    data = {"salt": salt.hex(), "hash": hash_passkey(text, salt).hex(), "letters": len(normalize_passkey(text))}
+    normalized = normalize_passkey(text)
+    data = {
+        "salt": salt.hex(),
+        "hash": hash_passkey(text, salt).hex(),
+        # "letters" (length only) lets check_passkey find the passkey inside a longer sentence quickly.
+        "letters": len(normalized),
+        # Encrypted by Windows for this user account only, so small mishearings can be tolerated.
+        "secret": protect(normalized.encode()).hex(),
+    }
     Path(path).write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -48,8 +68,42 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[a-z]+", text.replace("'", ""))
 
 
-def check_passkey(spoken: str, path: Path) -> bool:
-    """True if the passkey was said, alone or inside a sentence ("my passkey is ...")."""
+def _word_runs(spoken: str, near_letters: int, slack: int):
+    """Every run of consecutive words whose letter count is close to the passkey's."""
+    words = _words(spoken)
+    for start in range(len(words)):
+        total = 0
+        for end in range(start, len(words)):
+            total += len(words[end])
+            if total > near_letters + slack:
+                break
+            if total >= near_letters - slack:
+                yield "".join(words[start:end + 1])
+
+
+PASSKEY_CLOSE_ENOUGH = 0.88  # a missing "s" or "rockin'" passes; different words don't
+
+
+def passkey_closeness(spoken: str, path: Path, unprotect=_dpapi_unprotect, protect=None) -> float:
+    """0..1: how close the heard words are to the passkey (for tolerance and for the log)."""
+    path = Path(path)
+    if not path.exists():
+        return 0.0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if "secret" not in data:
+        return 0.0
+    try:
+        target = unprotect(bytes.fromhex(data["secret"])).decode()
+    except Exception:
+        log.warning("Couldn't unlock the passkey copy", exc_info=True)
+        return 0.0
+    runs = _word_runs(spoken, len(target), slack=4)
+    return max((difflib.SequenceMatcher(None, run, target).ratio() for run in runs), default=0.0)
+
+
+def check_passkey(spoken: str, path: Path, unprotect=_dpapi_unprotect, protect=None) -> bool:
+    """True if the passkey was said, alone or inside a sentence ("my passkey is ..."),
+    allowing small mishearings (real log: the correct passkey was rejected 3 times)."""
     path = Path(path)
     if not path.exists():
         return False
@@ -62,18 +116,9 @@ def check_passkey(spoken: str, path: Path) -> bool:
     if matches(spoken):
         return True
     letters = data.get("letters")
-    if not letters:
-        return False
-    words = _words(spoken)
-    for start in range(len(words)):  # every run of consecutive words with the right letter count
-        total = 0
-        for end in range(start, len(words)):
-            total += len(words[end])
-            if total == letters and matches("".join(words[start:end + 1])):
-                return True
-            if total >= letters:
-                break
-    return False
+    if letters and any(matches(run) for run in _word_runs(spoken, letters, slack=0)):
+        return True
+    return passkey_closeness(spoken, path, unprotect=unprotect) >= PASSKEY_CLOSE_ENOUGH
 
 
 def build_voiceprint(clips, embed) -> np.ndarray:
@@ -168,6 +213,8 @@ class VoiceLock:
         if check_passkey(spoken, self._passkey_path):
             self._wrong = 0
             return "ok"
+        # How close it was (a number only, never the words): tells a mishearing from a wrong passkey.
+        log.info("Passkey not accepted (closeness %.2f)", passkey_closeness(spoken, self._passkey_path))
         self._wrong += 1
         if self._wrong >= MAX_WRONG:
             self._wrong = 0

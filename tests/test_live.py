@@ -193,19 +193,32 @@ def other_voice_says_open_notepad():
     return [[resp(calls=[call("open_app", name="notepad")]), resp(data=b"SURE"), resp(turn_complete=True)]]
 
 
-def test_other_voice_mid_conversation_hears_oops_and_nuero_turns_off():
+def test_other_voice_twice_in_a_row_hears_oops_and_nuero_turns_off():
     checked = []
     player = FakePlayer()
+    turns = [[resp(data=b"SURE"), resp(turn_complete=True)]] + other_voice_says_open_notepad()
     r = converse(
-        other_voice_says_open_notepad(), player=player, verify=lambda p: "wrong", start_verified=True,
+        turns, player=player, verify=lambda p: "wrong", start_verified=True,
         speaker_check=lambda audio: checked.append(len(audio)) or False,
-        mic_chunk=SPEECH, after_chunks=25, idle=40, intruder_audio=b"OOPS",
+        mic_chunk=SPEECH, after_chunks=25, idle=60, intruder_audio=b"OOPS",
     )
-    assert checked and checked[0] >= 20 * 3200  # judged on >= 2 s of their speech
+    assert len(checked) == 2 and checked[0] >= 15 * 3200  # two longer utterances judged
     assert r.ran == []  # Notepad not opened
-    assert player.played == [b"OOPS"]  # only "Oops, this is not Ramanar." - no answer to them
+    assert player.played[-1] == b"OOPS"
     assert r.outcome == "intruder"
     assert not r.verified
+
+
+def test_one_bad_score_does_not_throw_the_owner_out():
+    # Real log: the owner scored 0.58 once (his voice mixed with Nuero's) and heard "Oops".
+    results = iter([False, True])
+    r = converse(
+        [[resp(data=b"A"), resp(turn_complete=True)]] + other_voice_says_open_notepad(),
+        verify=lambda p: "wrong", start_verified=True, speaker_check=lambda audio: next(results),
+        mic_chunk=SPEECH, after_chunks=25, idle=60, intruder_audio=b"OOPS",
+    )
+    assert r.outcome != "intruder"
+    assert r.ran == [("open_app", {"name": "notepad"})]
 
 
 def test_owner_voice_mid_conversation_carries_on():
@@ -231,6 +244,7 @@ def test_short_phrases_are_not_judged():
 def test_after_the_passkey_voices_are_still_checked():
     # Real log: the owner used the passkey, then his father spoke and Nuero never checked again.
     turns = [[resp(calls=[call("verify_passkey", phrase="blue tigers singing")]), resp(turn_complete=True)],
+             [resp(data=b"A"), resp(turn_complete=True)],
              [resp(calls=[call("open_app", name="notepad")]), resp(turn_complete=True)]]
     checked, adopted = [], []
     r = converse(turns, verify=lambda p: "ok", start_verified=False,
@@ -439,6 +453,14 @@ def test_nuero_does_not_interrupt_itself():
     # Its own voice is removed by the echo canceller: only quiet is left.
     r = converse_with_echo([QUIET] * 8)
     assert r.player.cleared == 0
+
+
+def test_talking_over_nuero_is_not_used_to_judge_the_voice():
+    # Real log: speech recorded while Nuero was talking mixed in its voice -> owner scored 0.58.
+    checked = []
+    r = converse_with_echo([SPEECH] * 30, speaker_check=lambda audio: checked.append(1) or False)
+    assert r.player.cleared >= 1  # Nuero still stops when talked over
+    assert checked == []  # but that mixed audio is never judged
 
 
 def test_leftover_echo_is_never_used_to_judge_the_voice():
