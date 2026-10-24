@@ -27,10 +27,11 @@ def test_detect_returns_audio_of_the_wake_utterance():
 
 
 def test_wake_and_near_misses_are_logged(caplog):
-    recognizer = FakeRecognizer(["hey [unk]", "the", "hey neuro"])
+    recognizer = FakeRecognizer(["hey [unk]", "neuro", "the", "hey neuro"])
     with caplog.at_level("INFO", logger="nuero.wake"):
-        detect([b"a", b"b", b"c"], recognizer, lambda: False)
+        detect([b"a", b"b", b"c", b"d"], recognizer, lambda: False)
     assert "Almost heard the wake word: 'hey [unk]'" in caplog.text
+    assert "Almost heard the wake word: 'neuro'" in caplog.text  # "Nuero" alone doesn't wake it
     assert "'the'" not in caplog.text  # ordinary talk isn't logged
     assert "Wake word heard" in caplog.text
 
@@ -48,8 +49,8 @@ def test_detect_returns_none_when_audio_ends():
 @pytest.mark.parametrize(
     "text, expected",
     [("hey neuro", True), ("[unk] hey nero", True), ("hey", False), ("", False),
-     # Real log: "Hey Nuero" was heard as just "nero" / "neuro" about 10 times and ignored.
-     ("neuro", True), ("nero", True), ("neuro [unk]", True), ("[unk] nero", True)],
+     # The owner wants Nuero to wake ONLY on "Hey Nuero", never on "Nuero" alone.
+     ("neuro", False), ("nero", False), ("neuro [unk]", False), ("[unk] nero", False)],
 )
 def test_is_wake(text, expected):
     assert is_wake(text) is expected
