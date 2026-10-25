@@ -487,3 +487,19 @@ def test_missing_microphone_notifies_and_waits():
     pipeline.run_forever()
     assert parts.notices == [MIC_PROBLEM]
     assert parts.sleeps == [30]
+
+
+def test_pipeline_is_busy_only_during_a_conversation_and_remembers_the_orb():
+    seen = []
+
+    class WatchingLive(FakeLive):
+        def run(self, *args, **kwargs):
+            seen.append(pipeline.busy)
+            return super().run(*args, **kwargs)
+
+    pipeline, parts = build(live=WatchingLive("idle"))
+    assert not pipeline.busy and pipeline.rest_state == "sleep"
+    pipeline.run_once()
+    assert seen == [True]
+    assert not pipeline.busy
+    assert pipeline.rest_state == "doze"  # a reminder puts the orb back like this afterwards

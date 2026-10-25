@@ -37,7 +37,7 @@ def test_function_call_becomes_call_decision():
     model, contents, config = models.calls[0]
     assert model == "test-model"
     assert contents == "open chrome"
-    assert len(config.tools[0].function_declarations) == 15
+    assert len(config.tools[0].function_declarations) == 18
 
 
 def test_plain_text_becomes_reply():

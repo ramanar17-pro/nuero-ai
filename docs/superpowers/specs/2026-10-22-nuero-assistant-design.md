@@ -341,3 +341,17 @@ Replaces the logo orb (N + waves + silver rim), chosen by the owner after live p
   not Ramanar" and turn off.
 - Real Live test: room chat and "Hey Nuero, open Notepad" never reached Gemini; "Hello Nuero, open
   Notepad" opened Notepad.
+
+### 14.4 Nuero's memory and reminders (2026-10-25)
+
+- Nuero keeps its own memory in **Documents\Nuero's folder**: `memory.json` (Nuero's data) and
+  `Nuero's memory.txt` (the same, for the owner to read). Each time something is saved the text file opens,
+  so the owner sees it written down.
+- New actions: `remember_note(text)`, `set_reminder(text, when)` (Gemini works out the exact local time from
+  "Right now it is …" in its prompt, e.g. "7 am tomorrow" → `2026-10-26T07:00`), `recall_memory()`.
+  Times already passed are refused.
+- A reminder clock checks every 20 s. When a reminder is due the orb pops up and Nuero says it in its own voice
+  ("Sir, it's 7:00 AM. Reminder: write the test."), with a tray notice too; then the orb goes back as it was.
+  It waits while a conversation is going on. Reminders missed while the laptop was off are said at the next
+  start ("Sir, you missed a reminder at 7:00 AM: …").
+- Every 4 days the memory is cleared and starts fresh; reminders that haven't happened yet are kept.

@@ -8,11 +8,13 @@ import contextlib
 import logging
 import re
 import time
+from datetime import datetime
 
 import numpy as np
 from google.genai import types
 
 from nuero.actions.registry import DECLARATIONS
+from nuero.memory import when_text
 from nuero.router import is_turn_off_command
 
 log = logging.getLogger(__name__)
@@ -179,7 +181,11 @@ class LiveConversation:
     def _config(self) -> types.LiveConnectConfig:
         speech = _voice_config(self._voice)
         declarations = LIVE_DECLARATIONS if self._verify is None else LIVE_DECLARATIONS + [VERIFY_PASSKEY]
-        prompt = LIVE_PROMPT
+        prompt = LIVE_PROMPT + (
+            f" Right now it is {when_text(datetime.now())}. To remember something call remember_note; "
+            "for 'remind me ...' call set_reminder with the exact local time worked out from now; "
+            "'what do you remember' calls recall_memory."
+        )
         if self._owner_name:
             prompt += (f" Address the owner as 'sir' most of the time, and sometimes as "
                        f"'Mr {self._owner_name}'. Mix them naturally.")

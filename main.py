@@ -13,7 +13,9 @@ from pathlib import Path
 from PySide6.QtCore import QLockFile, QObject, Signal
 from PySide6.QtWidgets import QApplication
 
+from nuero.actions import files
 from nuero.config import ROOT, load_api_key, load_settings
+from nuero.memory import FOLDER_NAME
 
 LOGO = ROOT / "assets" / "nuero_logo.png"
 VOSK_DIR = ROOT / "assets" / "models" / "vosk-small"
@@ -136,6 +138,64 @@ def make_live_factory(settings, client, player, emit, clips=None, echo=None, lou
     return factory
 
 
+def nuero_folder() -> Path:
+    """Nuero's folder, in the owner's Documents."""
+    documents = files.known_folder("documents") or Path.home() / "Documents"
+    return documents / FOLDER_NAME
+
+
+def make_speaker(record, player, backup, sleep=time.sleep):
+    """Says one sentence in Nuero's Live voice; the backup male voice if Live can't record it."""
+    def speak(text: str) -> None:
+        try:
+            audio = record(text)
+        except Exception:
+            logging.getLogger("nuero").warning("Live voice unavailable for a reminder", exc_info=True)
+            audio = None
+        if not audio:
+            backup(text)
+            return
+        player.play(audio)
+        sleep(0.2)
+        while player.is_busy():
+            sleep(0.1)
+
+    return speak
+
+
+def make_announcer(pipeline, emit, notify, speak):
+    """A reminder pops the orb up and is said out loud, unless Nuero is in a conversation (then it waits)."""
+    def announce(text: str) -> bool:
+        if pipeline.busy:
+            return False
+        notify(text)
+        emit("speaking")
+        try:
+            speak(text)
+        except Exception:
+            logging.getLogger("nuero").exception("Couldn't say a reminder")
+        finally:
+            emit(pipeline.rest_state)
+        return True
+
+    return announce
+
+
+def start_memory(settings, client, player, speaker, pipeline, bridge) -> None:
+    from nuero.actions import registry
+    from nuero.live import record_sentence
+    from nuero.memory import Memory
+    from nuero.reminders import ReminderClock
+
+    memory = Memory(nuero_folder())
+    registry.use_memory(memory)
+    record = lambda text: asyncio.run(record_sentence(client, settings.live_model, settings.live_voice, text))
+    speak = make_speaker(record if settings.live_model else (lambda text: None), player, speaker.say)
+    clock = ReminderClock(memory, make_announcer(pipeline, bridge.state.emit, bridge.notice.emit, speak),
+                          settings.owner_name)
+    threading.Thread(target=clock.run_forever, name="nuero-reminders", daemon=True).start()
+
+
 def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     from google import genai
 
@@ -154,13 +214,14 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     clips: dict = {}
     echo = echo_for(settings)  # one instance: it stays tuned to the room between conversations
     wake = WakeListener(VOSK_DIR)
+    player = AudioPlayer(loudness=loudness)
     live_factory = make_live_factory(
-        settings, client, AudioPlayer(loudness=loudness), bridge.state.emit, clips, echo, loudness,
+        settings, client, player, bridge.state.emit, clips, echo, loudness,
         gate_factory=wake.make_gate,  # mid-conversation, only "Hello Nuero" sentences reach Gemini
     )
     if live_factory:
         threading.Thread(target=prepare_clips, args=(settings, client, clips), daemon=True).start()
-    return Pipeline(
+    pipeline = Pipeline(
         wake=wake,
         ears=ears,
         lock=lock,
@@ -173,6 +234,8 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
         # the always-on detector sometimes mistakes other talk for "Hello Nuero": Whisper double-checks
         confirm_wake=lambda audio: confirms_hello_nuero(ears.transcribe_plain(audio)),
     )
+    start_memory(settings, client, player, speaker, pipeline, bridge)
+    return pipeline
 
 
 def main() -> int:

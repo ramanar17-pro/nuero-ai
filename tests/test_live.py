@@ -264,6 +264,13 @@ def test_lockout_ends_the_conversation():
     assert not r.verified
 
 
+def test_gemini_knows_the_date_and_time_for_reminders():
+    # "remind me at 7 am tomorrow" needs today's date.
+    r = converse([])
+    assert "Right now it is" in r.client.configs[0].system_instruction
+    assert "set_reminder" in r.client.configs[0].system_instruction
+
+
 def test_owner_is_addressed_as_sir_and_by_name():
     r = converse([])
     prompt = r.client.configs[0].system_instruction

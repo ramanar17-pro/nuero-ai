@@ -44,6 +44,8 @@ class Pipeline:
         self._stopped = False
         self._sleep_requested = False
         self._session_until = 0.0  # owner verified until this time (voice or passkey)
+        self.busy = False  # in a conversation: reminders wait until it ends
+        self.rest_state = "sleep"  # how the orb was left, so a reminder can put it back
 
     def stop(self) -> None:
         self._stopped = True
@@ -75,6 +77,7 @@ class Pipeline:
             log.info("Not really 'Hello Nuero': ignored, orb stays hidden")
             return
         target = self._capture_window()
+        self.busy = True
         self._emit("listening")
         self._sleep_requested = False
         self._doze = False
@@ -94,7 +97,9 @@ class Pipeline:
             self._say(ERROR_MESSAGE)
         finally:
             # "hide" leaves the orb on screen; "doze" dims it (say "Hey Nuero" again); "sleep" removes it.
-            self._emit("sleep" if self._sleep_requested else "doze" if self._doze else "hide")
+            self.rest_state = "sleep" if self._sleep_requested else "doze" if self._doze else "hide"
+            self._emit(self.rest_state)
+            self.busy = False
 
     def _handle(self, wake_audio: bytes, target) -> None:
         if self._live_factory is None:

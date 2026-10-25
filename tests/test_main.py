@@ -148,3 +148,63 @@ def test_setup_logging_writes_to_file(tmp_path):
     for handler in logging.getLogger().handlers:
         handler.flush()
     assert "hello log" in log_file.read_text(encoding="utf-8")
+
+
+class FakeReminderPipeline:
+    def __init__(self, busy=False, rest_state="sleep"):
+        self.busy = busy
+        self.rest_state = rest_state
+
+
+def test_reminder_is_said_with_the_orb_then_the_orb_goes_back():
+    states, notices, spoken = [], [], []
+    announce = main.make_announcer(FakeReminderPipeline(rest_state="doze"), states.append, notices.append,
+                                   spoken.append)
+    assert announce("Sir, it's 7:00 AM. Reminder: write the test.") is True
+    assert spoken == ["Sir, it's 7:00 AM. Reminder: write the test."]
+    assert notices == spoken
+    assert states == ["speaking", "doze"]
+
+
+def test_reminder_waits_while_nuero_is_talking_with_the_owner():
+    spoken = []
+    announce = main.make_announcer(FakeReminderPipeline(busy=True), lambda s: None, lambda n: None, spoken.append)
+    assert announce("Sir, reminder.") is False
+    assert spoken == []
+
+
+def test_reminder_voice_failure_still_counts_as_said():
+    states = []
+
+    def broken(text):
+        raise RuntimeError("no speakers")
+
+    announce = main.make_announcer(FakeReminderPipeline(), states.append, lambda n: None, broken)
+    assert announce("Sir, reminder.") is True  # the tray notice already showed it
+    assert states == ["speaking", "sleep"]
+
+
+def test_speak_in_live_voice_falls_back_to_backup_voice():
+    played, backup = [], []
+
+    class Player:
+        def play(self, data):
+            played.append(data)
+
+        def is_busy(self):
+            return False
+
+    speak = main.make_speaker(lambda text: b"pcm:" + text.encode(), Player(), backup.append, sleep=lambda s: None)
+    speak("hi")
+    assert played == [b"pcm:hi"] and backup == []
+
+    def no_live(text):
+        raise RuntimeError("offline")
+
+    main.make_speaker(no_live, Player(), backup.append, sleep=lambda s: None)("hello")
+    assert backup == ["hello"]
+
+
+def test_nuero_folder_lives_in_documents(tmp_path, monkeypatch):
+    monkeypatch.setattr(main.files, "known_folder", lambda name: tmp_path / name)
+    assert main.nuero_folder() == tmp_path / "documents" / "Nuero's folder"

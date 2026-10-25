@@ -1,13 +1,47 @@
 """The fixed list of actions the AI may use, and the dispatcher that runs them."""
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Callable
 
 from nuero.actions import apps, closing, files, gmail, system, weather, web, writing
 from nuero.config import load_settings
 from nuero.errors import MicrophoneError, OfflineError
+from nuero.memory import when_text
 
 log = logging.getLogger(__name__)
+
+_memory = None  # Nuero's memory, set by main.py
+
+
+def use_memory(memory) -> None:
+    global _memory
+    _memory = memory
+
+
+def _remember(text: str) -> str:
+    if _memory is None:
+        return "My memory isn't set up."
+    _memory.remember(text)
+    return f"Okay, I'll remember that {text}."
+
+
+def _set_reminder(text: str, when: str) -> str:
+    if _memory is None:
+        return "My memory isn't set up."
+    try:
+        moment = datetime.fromisoformat(when)
+    except (TypeError, ValueError):
+        return "Sorry, I couldn't understand that time."
+    try:
+        _memory.remind(text, moment)
+    except ValueError as e:
+        return f"That time, {e}"
+    return f"Okay, I'll remind you on {when_text(moment)} to {text}."
+
+
+def _recall() -> str:
+    return _memory.summary() if _memory is not None else "My memory isn't set up."
 
 
 @dataclass
@@ -49,6 +83,27 @@ DECLARATIONS = [
             "properties": {"name": _string("Website name as it appears in the tab, e.g. 'YouTube', 'Gmail'.")},
             "required": ["name"],
         },
+    },
+    {
+        "name": "remember_note",
+        "description": "Remember something for the owner in Nuero's folder (a note, not tied to a time).",
+        "parameters": {"type": "OBJECT", "properties": {"text": _string("What to remember.")}, "required": ["text"]},
+    },
+    {
+        "name": "set_reminder",
+        "description": "Remind the owner of something at a time. Nuero will say it out loud when the time comes.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "text": _string("What to remind them about, e.g. 'write the test'."),
+                "when": _string("Local date and time, ISO format, e.g. 2026-10-26T07:00."),
+            },
+            "required": ["text", "when"],
+        },
+    },
+    {
+        "name": "recall_memory",
+        "description": "Read back the notes and upcoming reminders Nuero is remembering.",
     },
     {
         "name": "get_weather",
@@ -154,6 +209,9 @@ HANDLERS: dict[str, Callable[[dict, ActionContext], str]] = {
     "open_app": lambda a, ctx: apps.open_app(a["name"]),
     "close_app": lambda a, ctx: closing.close_app(a["name"]),
     "close_website": lambda a, ctx: closing.close_website(a["name"]),
+    "remember_note": lambda a, ctx: _remember(a["text"]),
+    "set_reminder": lambda a, ctx: _set_reminder(a["text"], a["when"]),
+    "recall_memory": lambda a, ctx: _recall(),
     "get_weather": lambda a, ctx: weather.get_weather(a.get("place", ""), home=load_settings().home_city),
     "google_search": lambda a, ctx: web.google_search(a["query"]),
     "open_website": lambda a, ctx: web.open_website(a["url"]),
