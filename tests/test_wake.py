@@ -73,6 +73,26 @@ def test_answer_window_expires():
     assert gate.feed(SPEAK) is None
 
 
+@pytest.mark.parametrize(
+    "heard, expected",
+    [
+        # What Whisper really wrote for the test recordings
+        ("Hello New Arrow, Open Notepad.", True),
+        ("Hello New Arrow.", True),
+        ("Hello Nuero, what is the weather?", True),
+        ("hello neuro", True),
+        ("Hey Nwiro, Open Notepad.", False),            # "Hey Nuero" is not the wake phrase
+        ("I bought only one shirt from the shop today.", False),  # room chat
+        ("Hello there, how are you doing?", False),     # "Hello" alone is not enough
+        ("", False),
+    ],
+)
+def test_second_opinion_confirms_only_hello_nuero(heard, expected):
+    from nuero.wake import confirms_hello_nuero
+
+    assert confirms_hello_nuero(heard) is expected
+
+
 def test_finished_sentence_is_handed_over_for_the_voice_check():
     gate = WakeGate(ScriptedRecognizer(["hello neuro"] + [None] * 20), close_after_s=0.5)
     feed_all(gate, [SPEAK, SPEAK] + [QUIET] * 6)

@@ -34,6 +34,22 @@ def is_wake(result_text: str) -> bool:
     return bool(_WAKE_IN_RESULT.search(result_text.lower()))
 
 
+# Whisper's second opinion: "Hello" followed by a Nuero-sounding word (Whisper's real spellings).
+_CONFIRM = re.compile(
+    r"^\W*(hello|hallo|hullo|helo)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru|nuro|nwiro|newro|new arrow)\b",
+    re.I,
+)
+
+
+def confirms_hello_nuero(transcript: str) -> bool:
+    """True if an accurate transcript of the wake recording really says "Hello Nuero".
+
+    The small always-on detector sometimes mistakes other talk for the wake phrase (real log:
+    the orb popped up with nobody saying it), so its guess is double-checked with Whisper.
+    """
+    return bool(_CONFIRM.match(transcript))
+
+
 def strip_wake(transcript: str) -> str:
     """Remove the wake phrase so only the command is left."""
     match = _WAKE_PREFIX.search(transcript)

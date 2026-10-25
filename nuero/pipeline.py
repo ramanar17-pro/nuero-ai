@@ -25,7 +25,7 @@ SESSION_IDLE_SECONDS = 10 * 60  # after this long without a command, check the v
 class Pipeline:
     def __init__(self, wake, ears, lock, brain, speaker, emit, notify, capture_window,
                  dispatch_fn=dispatch, sleep=time.sleep, route_fn=route, clock=time.monotonic,
-                 live_factory=None):
+                 live_factory=None, confirm_wake=None):
         self._wake = wake
         self._ears = ears
         self._lock = lock
@@ -39,6 +39,7 @@ class Pipeline:
         self._route = route_fn
         self._clock = clock
         self._live_factory = live_factory  # run_action -> conversation with .run(first_audio)
+        self._confirm_wake = confirm_wake  # wake audio -> really "Hello Nuero"? (a second opinion)
         self.paused = False
         self._stopped = False
         self._sleep_requested = False
@@ -69,6 +70,9 @@ class Pipeline:
             return
         wake_audio = self._wake.wait(self._should_stop)
         if wake_audio is None:
+            return
+        if self._confirm_wake is not None and not self._confirm_wake(wake_audio):
+            log.info("Not really 'Hello Nuero': ignored, orb stays hidden")
             return
         target = self._capture_window()
         self._emit("listening")

@@ -84,5 +84,9 @@ class Ears:
         """For the wake recording, which starts with "Hey Nuero"."""
         return self._transcriber(raw, hint=NAME_HINT)
 
+    def transcribe_plain(self, raw: bytes) -> str:
+        """Without the "Hey Nuero" hint: for double-checking that the wake phrase was really said."""
+        return self._transcriber(raw)
+
     def warm_up(self) -> None:
         self._transcriber.warm_up()

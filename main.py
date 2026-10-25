@@ -145,7 +145,7 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     from nuero.ears import Ears
     from nuero.pipeline import Pipeline
     from nuero.voice import Speaker
-    from nuero.wake import WakeListener
+    from nuero.wake import WakeListener, confirms_hello_nuero
 
     ears = Ears(settings.listen_start_timeout_s, settings.listen_max_s)
     speaker = Speaker(settings.voice)
@@ -170,6 +170,8 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
         notify=bridge.notice.emit,
         capture_window=capture_foreground,
         live_factory=live_factory,
+        # the always-on detector sometimes mistakes other talk for "Hello Nuero": Whisper double-checks
+        confirm_wake=lambda audio: confirms_hello_nuero(ears.transcribe_plain(audio)),
     )
 
 
