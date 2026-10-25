@@ -1,9 +1,12 @@
-"""Listens offline for "Hey Nuero" and returns the audio of that utterance."""
+"""Listens offline for "Hello Nuero": to wake Nuero, and to let only sentences addressed to it through."""
 import json
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Callable, Iterable
+
+import numpy as np
 
 from nuero.errors import MicrophoneError
 
@@ -13,16 +16,18 @@ SAMPLE_RATE = 16000
 CHUNK_FRAMES = 4000
 MAX_BUFFER_BYTES = SAMPLE_RATE * 2 * 20  # 20 seconds of 16-bit mono
 # "nuero" is not in Vosk's vocabulary; these sound the same.
-GRAMMAR = ["hey neuro", "hey nero", "[unk]"]
+# The look-alikes are listed too, so "Hey Nuero" is recognised as itself (and refused) instead of
+# being squeezed into the nearest allowed phrase "hello neuro" (real test).
+GRAMMAR = ["hello neuro", "hello nero", "hey neuro", "hey nero", "neuro", "nero", "[unk]"]
 
-# Only the full "Hey Nuero" wakes Nuero (the owner's rule), never "Nuero" on its own.
-_WAKE_IN_RESULT = re.compile(r"\bhey (neuro|nero)\b")
+# The owner's rule: ONLY "Hello Nuero" wakes Nuero (not "Hey Nuero", not "Nuero" alone).
+_WAKE_IN_RESULT = re.compile(r"\bhello (neuro|nero)\b")
 # Includes Whisper's real misspellings of "Nuero" ("new arrow", "Nwiro").
 _WAKE_PREFIX = re.compile(
-    r"\b(hey|hi|hay|a)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru|nuro|nwiro|newro|new arrow)\b[\s,.!?]*",
+    r"\b(hello|hey|hi|hay|a)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru|nuro|nwiro|newro|new arrow)\b[\s,.!?]*",
     re.I,
 )
-_GREETINGS = {"hey", "hi", "hay", "okay"}
+_GREETINGS = {"hello", "hey", "hi", "hay", "okay"}
 
 
 def is_wake(result_text: str) -> bool:
@@ -54,10 +59,88 @@ def detect(chunks: Iterable[bytes], recognizer, should_stop: Callable[[], bool])
             if is_wake(text):
                 log.info("Wake word heard")
                 return bytes(buffer)
-            if "hey" in text.split() or "neuro" in text or "nero" in text:
+            if "hello" in text.split() or "neuro" in text or "nero" in text:
                 log.info("Almost heard the wake word: %r", text)  # helps explain "Nuero didn't respond"
             buffer.clear()
     return None
+
+
+QUIET_RMS = 150  # below this a 100 ms chunk counts as silence
+PREROLL_S = 3.0  # how much recent audio is kept, so "Hello Nuero" itself is included
+
+
+def _rms(chunk: bytes) -> float:
+    samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(samples ** 2))) if samples.size else 0.0
+
+
+class WakeGate:
+    """During a conversation, only sentences that start with "Hello Nuero" get through to Gemini.
+
+    Everything else said in the room stays silent (real log: Nuero answered people chatting nearby).
+    open_for_reply() lets one answer through without the wake phrase, e.g. after "Shall I send it?".
+    """
+
+    def __init__(self, recognizer, close_after_s: float = 1.2, clock=time.monotonic):
+        self._rec = recognizer
+        self._close_after = close_after_s
+        self._clock = clock
+        self._preroll = bytearray()
+        self._sentence = bytearray()
+        self._finished = b""
+        self._quiet_s = 0.0
+        self._reply_until = None
+        self.is_open = False
+
+    def open_for_reply(self, seconds: float) -> None:
+        self._reply_until = self._clock() + seconds
+
+    def take_sentence(self) -> bytes:
+        """The last complete sentence that got through (for the voice check), once."""
+        sentence, self._finished = self._finished, b""
+        return sentence
+
+    def feed(self, chunk: bytes) -> bytes | None:
+        """Audio to send to Gemini now, or None to send silence."""
+        if self.is_open:
+            return self._continue(chunk)
+        self._preroll += chunk
+        if len(self._preroll) > SAMPLE_RATE * 2 * PREROLL_S:
+            del self._preroll[: len(self._preroll) - int(SAMPLE_RATE * 2 * PREROLL_S)]
+        if self._reply_until is not None:
+            if self._clock() > self._reply_until:
+                self._reply_until = None
+            elif _rms(chunk) > QUIET_RMS:  # the owner is answering Nuero's question
+                self._reply_until = None
+                return self._open(chunk)
+        if self._rec.AcceptWaveform(chunk):
+            text = json.loads(self._rec.Result()).get("text", "")
+        else:
+            text = json.loads(self._rec.PartialResult()).get("partial", "")
+        if is_wake(text):
+            log.info("Hello Nuero heard mid-conversation")
+            return self._open(bytes(self._preroll))
+        return None
+
+    def _open(self, audio: bytes) -> bytes:
+        self.is_open = True
+        self._quiet_s = 0.0
+        self._sentence = bytearray(audio)
+        self._preroll.clear()
+        self._rec.Reset()
+        return audio
+
+    def _continue(self, chunk: bytes) -> bytes:
+        self._sentence += chunk
+        if _rms(chunk) > QUIET_RMS:
+            self._quiet_s = 0.0
+        else:
+            self._quiet_s += len(chunk) / (SAMPLE_RATE * 2)
+        if self._quiet_s >= self._close_after - 1e-9:  # the sentence is over
+            self.is_open = False
+            self._finished = bytes(self._sentence)
+            self._sentence.clear()
+        return chunk
 
 
 class WakeListener:
@@ -66,6 +149,11 @@ class WakeListener:
 
         SetLogLevel(-1)
         self._model = Model(str(model_dir))
+
+    def make_gate(self) -> WakeGate:
+        from vosk import KaldiRecognizer
+
+        return WakeGate(KaldiRecognizer(self._model, SAMPLE_RATE, json.dumps(GRAMMAR)))
 
     def wait(self, should_stop: Callable[[], bool] = lambda: False) -> bytes | None:
         """Block until the wake phrase is heard. The mic is released when this returns."""

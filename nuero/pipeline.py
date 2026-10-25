@@ -96,8 +96,11 @@ class Pipeline:
         if self._live_factory is None:
             return self._handle_classic(wake_audio, target)
         if self._clock() < self._session_until:
-            log.info("Voice check skipped: session active")
-            owner = True
+            # Every "Hello Nuero" is checked: within a session, against the voice verified earlier.
+            owner = self._lock.same_speaker(wake_audio)
+            if not owner:
+                log.info("Wake voice differs from this session's voice: passkey needed")
+                self._session_until = 0.0
         else:
             owner = self._lock.is_owner(wake_audio)
             if owner:

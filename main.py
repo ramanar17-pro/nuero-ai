@@ -116,7 +116,7 @@ def echo_for(settings, make=None):
         return None
 
 
-def make_live_factory(settings, client, player, emit, clips=None, echo=None, loudness=None):
+def make_live_factory(settings, client, player, emit, clips=None, echo=None, loudness=None, gate_factory=None):
     """Returns run_action -> LiveConversation, or None when no live model is configured."""
     if not settings.live_model:
         return None
@@ -130,7 +130,7 @@ def make_live_factory(settings, client, player, emit, clips=None, echo=None, lou
             client=client, model=settings.live_model, mic_factory=Microphone, player=player,
             run_action=run_action, emit=emit, idle_seconds=settings.conversation_idle_s,
             voice=settings.live_voice, owner_name=settings.owner_name, intruder_audio=clips.get("intruder"),
-            echo_canceller=echo, loudness=loudness,
+            echo_canceller=echo, loudness=loudness, gate_factory=gate_factory,
         )
 
     return factory
@@ -153,13 +153,15 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     client = genai.Client(api_key=api_key)
     clips: dict = {}
     echo = echo_for(settings)  # one instance: it stays tuned to the room between conversations
+    wake = WakeListener(VOSK_DIR)
     live_factory = make_live_factory(
         settings, client, AudioPlayer(loudness=loudness), bridge.state.emit, clips, echo, loudness,
+        gate_factory=wake.make_gate,  # mid-conversation, only "Hello Nuero" sentences reach Gemini
     )
     if live_factory:
         threading.Thread(target=prepare_clips, args=(settings, client, clips), daemon=True).start()
     return Pipeline(
-        wake=WakeListener(VOSK_DIR),
+        wake=wake,
         ears=ears,
         lock=lock,
         brain=Brain(client, settings.gemini_model),

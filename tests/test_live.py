@@ -5,9 +5,10 @@ from types import SimpleNamespace
 from nuero.live import LIVE_DECLARATIONS, LiveConversation
 
 
-def resp(data=None, heard=None, turn_complete=False, interrupted=False, calls=None):
+def resp(data=None, heard=None, turn_complete=False, interrupted=False, calls=None, said=None):
     content = SimpleNamespace(
         input_transcription=SimpleNamespace(text=heard) if heard else None,
+        output_transcription=SimpleNamespace(text=said) if said else None,
         turn_complete=turn_complete,
         interrupted=interrupted,
     )
@@ -193,32 +194,20 @@ def other_voice_says_open_notepad():
     return [[resp(calls=[call("open_app", name="notepad")]), resp(data=b"SURE"), resp(turn_complete=True)]]
 
 
-def test_other_voice_twice_in_a_row_hears_oops_and_nuero_turns_off():
+def test_other_voice_hears_oops_and_nuero_turns_off_the_first_time():
+    # The owner's rule: any other voice, first sentence -> "Oops, this is not Ramanar" and turn off.
     checked = []
     player = FakePlayer()
-    turns = [[resp(data=b"SURE"), resp(turn_complete=True)]] + other_voice_says_open_notepad()
     r = converse(
-        turns, player=player, verify=lambda p: "wrong", start_verified=True,
+        other_voice_says_open_notepad(), player=player, verify=lambda p: "wrong", start_verified=True,
         speaker_check=lambda audio: checked.append(len(audio)) or False,
         mic_chunk=SPEECH, after_chunks=25, idle=60, intruder_audio=b"OOPS",
     )
-    assert len(checked) == 2 and checked[0] >= 15 * 3200  # two longer utterances judged
+    assert len(checked) == 1 and checked[0] >= 15 * 3200
     assert r.ran == []  # Notepad not opened
-    assert player.played[-1] == b"OOPS"
+    assert player.played == [b"OOPS"]  # no answer to them, only "Oops"
     assert r.outcome == "intruder"
     assert not r.verified
-
-
-def test_one_bad_score_does_not_throw_the_owner_out():
-    # Real log: the owner scored 0.58 once (his voice mixed with Nuero's) and heard "Oops".
-    results = iter([False, True])
-    r = converse(
-        [[resp(data=b"A"), resp(turn_complete=True)]] + other_voice_says_open_notepad(),
-        verify=lambda p: "wrong", start_verified=True, speaker_check=lambda audio: next(results),
-        mic_chunk=SPEECH, after_chunks=25, idle=60, intruder_audio=b"OOPS",
-    )
-    assert r.outcome != "intruder"
-    assert r.ran == [("open_app", {"name": "notepad"})]
 
 
 def test_owner_voice_mid_conversation_carries_on():
@@ -347,6 +336,73 @@ def test_send_without_a_prepared_email():
     r = converse([[resp(heard="send it"), resp(calls=[call("send_prepared_email")]), resp(turn_complete=True)]])
     assert r.ran == []
     assert "no prepared email" in tool_result(r, 0).lower()
+
+
+class FakeGate:
+    """Lets through the chunk numbers listed in `open_at` (as if they followed "Hello Nuero")."""
+
+    def __init__(self, open_at=()):
+        self.open_at = set(open_at)
+        self.n = 0
+        self.replies = []
+
+    def feed(self, chunk):
+        self.n += 1
+        return chunk if self.n in self.open_at else None
+
+    def open_for_reply(self, seconds):
+        self.replies.append(seconds)
+
+
+def converse_gated(turns, gate, **kwargs):
+    clock = Clock()
+    session = FakeSession(turns, after_chunks=kwargs.pop("after_chunks", 0))
+    convo = LiveConversation(
+        client=FakeClient(session), model="m", mic_factory=lambda: FakeMic(clock, SPEECH), player=FakePlayer(),
+        run_action=lambda n, a: "ok", emit=lambda s: None, idle_seconds=kwargs.pop("idle", 6), clock=clock,
+        gate_factory=lambda: gate, intruder_audio=b"OOPS",
+    )
+    outcome = convo.run(b"WAKE", start_verified=True, **kwargs)
+    return SimpleNamespace(session=session, outcome=outcome, convo=convo)
+
+
+def test_room_chatter_never_reaches_gemini():
+    # Real log: people chatting nearby ("I bought just one shirt") got answered.
+    r = converse_gated([], FakeGate(open_at=()))
+    assert all(c == bytes(len(c)) for c in r.session.sent_audio[1:])
+
+
+def test_hello_nuero_sentences_reach_gemini():
+    r = converse_gated([], FakeGate(open_at={3, 4}))
+    assert r.session.sent_audio[3] == SPEECH and r.session.sent_audio[4] == SPEECH
+
+
+def test_first_sentence_after_waking_needs_no_second_hello():
+    gate = FakeGate()
+    converse_gated([], gate)
+    assert gate.replies and gate.replies[0] >= 5
+
+
+def test_a_question_from_nuero_opens_the_door_for_the_answer():
+    gate = FakeGate()
+    converse_gated([[resp(data=b"Q", said="Shall I send it?"), resp(turn_complete=True)]], gate)
+    assert len(gate.replies) == 2  # at the start, and after "Shall I send it?"
+
+
+def test_a_plain_answer_does_not_open_the_door():
+    gate = FakeGate()
+    converse_gated([[resp(data=b"A", said="It is sunny in Trichy."), resp(turn_complete=True)]], gate)
+    assert len(gate.replies) == 1  # only the one at the start
+
+
+def test_every_sentence_is_voice_checked_and_one_wrong_voice_is_enough():
+    # Real log: a friend with a similar voice kept getting answers; nothing was ever checked.
+    checked = []
+    gate = FakeGate(open_at=set(range(2, 12)))  # a 1-second "Hello Nuero, ..." sentence
+    r = converse_gated([[resp(data=b"ANSWER"), resp(turn_complete=True)]], gate,
+                       speaker_check=lambda audio: checked.append(len(audio)) or False, after_chunks=12)
+    assert checked  # judged even though it was only about a second long
+    assert r.outcome == "intruder"
 
 
 def test_tools_offered_to_live():

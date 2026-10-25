@@ -107,6 +107,14 @@ def test_talking_over_nuero_can_be_switched_on_later():
     assert main.echo_for(Settings(interrupt_while_speaking=True), make=lambda: "ECHO") == "ECHO"
 
 
+def test_live_factory_uses_the_hello_nuero_gate():
+    from nuero.config import Settings
+
+    make_gate = object()
+    factory = main.make_live_factory(Settings(), client=None, player=None, emit=print, gate_factory=make_gate)
+    assert factory(lambda n, a: "ok")._gate_factory is make_gate
+
+
 def test_no_live_model_means_classic_path():
     from nuero.config import Settings
 

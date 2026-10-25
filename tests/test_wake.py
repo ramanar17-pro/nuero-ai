@@ -2,7 +2,82 @@ import json
 
 import pytest
 
-from nuero.wake import detect, is_wake, strip_wake
+from nuero.wake import WakeGate, detect, is_wake, strip_wake
+
+SPEAK = b"\x00\x10" * 1600  # 100 ms of someone talking
+QUIET = b"\x00\x00" * 1600  # 100 ms of silence
+
+
+class ScriptedRecognizer:
+    """Hears whatever text is scripted for each chunk (None = nothing recognised yet)."""
+
+    def __init__(self, heard):
+        self.heard = list(heard)
+        self.current = ""
+
+    def AcceptWaveform(self, chunk):
+        self.current = self.heard.pop(0) if self.heard else None
+        return False
+
+    def PartialResult(self):
+        return json.dumps({"partial": self.current or ""})
+
+    def Reset(self):
+        pass
+
+
+def feed_all(gate, chunks):
+    return [gate.feed(c) for c in chunks]
+
+
+def test_gate_stays_shut_for_random_talk():
+    # Real log: people talking in the room ("I bought just one shirt") got answered.
+    gate = WakeGate(ScriptedRecognizer(["i bought", "one shirt", None]))
+    assert feed_all(gate, [SPEAK, SPEAK, QUIET]) == [None, None, None]
+
+
+def test_gate_opens_on_hello_nuero_and_includes_the_words_said_before():
+    gate = WakeGate(ScriptedRecognizer([None, "hello", "hello neuro", "hello neuro open"]))
+    out = feed_all(gate, [SPEAK, SPEAK, SPEAK, SPEAK])
+    assert out[:2] == [None, None]
+    assert out[2] == SPEAK * 3  # the sentence so far, "Hello Nuero" included
+    assert out[3] == SPEAK
+    assert gate.is_open
+
+
+def test_gate_closes_after_the_sentence_ends():
+    gate = WakeGate(ScriptedRecognizer(["hello neuro"] + [None] * 20), close_after_s=1.0)
+    feed_all(gate, [SPEAK] + [QUIET] * 10)
+    assert not gate.is_open
+    assert gate.feed(SPEAK) is None  # the next sentence needs "Hello Nuero" again
+
+
+def test_hey_nuero_no_longer_opens_it():
+    gate = WakeGate(ScriptedRecognizer(["hey neuro", "neuro"]))
+    assert feed_all(gate, [SPEAK, SPEAK]) == [None, None]
+
+
+def test_gate_can_open_for_an_answer_to_nuero():
+    # "Shall I send it?" -> "Yes" without saying "Hello Nuero" first.
+    clock = [0.0]
+    gate = WakeGate(ScriptedRecognizer(["yes send it"] * 5), clock=lambda: clock[0])
+    gate.open_for_reply(8.0)
+    assert gate.feed(SPEAK) == SPEAK
+
+
+def test_answer_window_expires():
+    clock = [0.0]
+    gate = WakeGate(ScriptedRecognizer([None] * 5), clock=lambda: clock[0])
+    gate.open_for_reply(8.0)
+    clock[0] = 9.0
+    assert gate.feed(SPEAK) is None
+
+
+def test_finished_sentence_is_handed_over_for_the_voice_check():
+    gate = WakeGate(ScriptedRecognizer(["hello neuro"] + [None] * 20), close_after_s=0.5)
+    feed_all(gate, [SPEAK, SPEAK] + [QUIET] * 6)
+    assert gate.take_sentence() == SPEAK * 2 + QUIET * 5  # ends after 0.5 s of quiet
+    assert gate.take_sentence() == b""
 
 
 class FakeRecognizer:
@@ -22,22 +97,22 @@ class FakeRecognizer:
 
 def test_detect_returns_audio_of_the_wake_utterance():
     chunks = [b"aaaa", b"bbbb", b"cccc", b"dddd"]
-    recognizer = FakeRecognizer([None, "the", None, "hey neuro"])
+    recognizer = FakeRecognizer([None, "the", None, "hello neuro"])
     assert detect(chunks, recognizer, lambda: False) == b"ccccdddd"
 
 
 def test_wake_and_near_misses_are_logged(caplog):
-    recognizer = FakeRecognizer(["hey [unk]", "neuro", "the", "hey neuro"])
+    recognizer = FakeRecognizer(["hello [unk]", "neuro", "the", "hello neuro"])
     with caplog.at_level("INFO", logger="nuero.wake"):
         detect([b"a", b"b", b"c", b"d"], recognizer, lambda: False)
-    assert "Almost heard the wake word: 'hey [unk]'" in caplog.text
+    assert "Almost heard the wake word: 'hello [unk]'" in caplog.text
     assert "Almost heard the wake word: 'neuro'" in caplog.text  # "Nuero" alone doesn't wake it
     assert "'the'" not in caplog.text  # ordinary talk isn't logged
     assert "Wake word heard" in caplog.text
 
 
 def test_detect_stops_when_asked():
-    recognizer = FakeRecognizer(["hey neuro"])
+    recognizer = FakeRecognizer(["hello neuro"])
     assert detect([b"aaaa"], recognizer, lambda: True) is None
 
 
@@ -48,9 +123,9 @@ def test_detect_returns_none_when_audio_ends():
 
 @pytest.mark.parametrize(
     "text, expected",
-    [("hey neuro", True), ("[unk] hey nero", True), ("hey", False), ("", False),
-     # The owner wants Nuero to wake ONLY on "Hey Nuero", never on "Nuero" alone.
-     ("neuro", False), ("nero", False), ("neuro [unk]", False), ("[unk] nero", False)],
+    [("hello neuro", True), ("[unk] hello nero", True), ("hello", False), ("", False),
+     # The owner's rule: ONLY "Hello Nuero" - not "Hey Nuero", not "Nuero" alone.
+     ("hey neuro", False), ("neuro", False), ("nero", False), ("[unk] nero", False)],
 )
 def test_is_wake(text, expected):
     assert is_wake(text) is expected
@@ -59,6 +134,7 @@ def test_is_wake(text, expected):
 @pytest.mark.parametrize(
     "transcript, expected",
     [
+        ("Hello Nuero, open Downloads", "open Downloads"),
         ("Hey Nero, open Downloads", "open Downloads"),
         ("hey neuro", ""),
         ("Hey Nuero play believer on YouTube", "play believer on YouTube"),

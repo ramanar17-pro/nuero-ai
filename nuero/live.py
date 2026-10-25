@@ -26,7 +26,7 @@ INTRUDER = "intruder"  # a different voice spoke mid-conversation: "Oops, this i
 
 LIVE_PROMPT = (
     "You are Nuero, the owner's personal voice assistant on their Windows laptop. "
-    "The owner wakes you by saying 'Hey Nuero'; that phrase is not a request. "
+    "The owner wakes you by saying 'Hello Nuero'; that phrase is not a request. "
     "Call a tool whenever a request matches one. For open_app, use the app's full official name. "
     "Reply in one or two short spoken sentences, in English. "
     "Answer questions yourself, out loud. Never open a browser tab to answer a question: only use "
@@ -89,7 +89,10 @@ MIN_CHECK_SECONDS = 1.5  # shorter phrases ("yes", "okay") are too short to judg
 # never 3 chunks in a row above 200 - so 350 for 0.4 s keeps a safe margin.
 BARGE_RMS = 350
 BARGE_CHUNKS = 4
-STRIKES_FOR_OOPS = 2  # one unlucky score must not throw the owner out
+STRIKES_FOR_OOPS = 1  # the owner's rule: any other voice, first time -> "Oops" and turn off
+FIRST_SENTENCE_S = 8.0  # after "Hello Nuero", the first sentence needs no second "Hello Nuero"
+REPLY_WINDOW_S = 8.0  # after Nuero asks something, the answer needs no "Hello Nuero"
+GATE_MIN_CHECK_BYTES = int(16000 * 2 * 0.8)  # every sentence of 0.8 s+ is voice-checked
 MAX_UTTERANCE_BYTES = 16000 * 2 * 15
 _RESULTS = {
     "ok": "Correct. The owner is verified. Say welcome back in a few words and help them.",
@@ -132,7 +135,7 @@ async def record_sentence(client, model: str, voice: str, text: str) -> bytes:
 class LiveConversation:
     def __init__(self, client, model, mic_factory, player, run_action, emit,
                  idle_seconds=60, clock=time.monotonic, voice=None, owner_name=None, intruder_audio=None,
-                 echo_canceller=None, loudness=None):
+                 echo_canceller=None, loudness=None, gate_factory=None):
         self._client = client
         self._model = model
         self._mic_factory = mic_factory
@@ -146,6 +149,8 @@ class LiveConversation:
         self._intruder_audio = intruder_audio  # "Oops, this is not <owner>." recorded in the same voice
         self._echo = echo_canceller  # removes Nuero's own voice from the mic, so it can listen while talking
         self._loudness = loudness  # tells the orb how loud the owner is speaking
+        # Lets only sentences starting with "Hello Nuero" (or answers to Nuero) through to Gemini.
+        self._gate_factory = gate_factory
 
     def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None,
             adopt_voice=None) -> str:
@@ -187,6 +192,7 @@ class LiveConversation:
             system_instruction=prompt,
             tools=[types.Tool(function_declarations=[types.FunctionDeclaration(**d) for d in declarations])],
             input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig(),  # to know when Nuero asked something
             speech_config=speech,
         )
 
@@ -202,6 +208,10 @@ class LiveConversation:
         self._turn_checked = False
         self._strikes = 0  # failed voice checks in a row
         self._answering = False  # from Nuero's first word until Gemini says the answer is complete
+        self._said = ""  # what Nuero said this turn
+        self._gate = self._gate_factory() if self._gate_factory else None
+        if self._gate is not None:
+            self._gate.open_for_reply(FIRST_SENTENCE_S)
         self._muted = False  # drop the answer meant for a voice that isn't the owner
         self._draft = None  # prepared email waiting for "yes"
         self._heard_since_draft = False
@@ -246,7 +256,7 @@ class LiveConversation:
                 chunk = self._echo.process(chunk, self._player.take_reference(len(chunk)))
                 if not busy:
                     barged = False
-                    self._remember(chunk)
+                    chunk = self._admit(chunk)
                 else:
                     # Audio from while Nuero talks is never judged: it mixes in Nuero's own voice
                     # (real log: the owner scored 0.58 that way and wrongly heard "Oops").
@@ -266,11 +276,23 @@ class LiveConversation:
                 chunk = bytes(len(chunk))
                 self._last_activity = self._clock()
             else:
-                self._remember(chunk)
+                chunk = self._admit(chunk)
             await self._send(session, chunk)
             if self._clock() - self._last_activity > self._idle_seconds:
                 self._outcome = IDLE
                 return
+
+    def _admit(self, chunk: bytes) -> bytes:
+        """What Gemini hears from the owner's side: only "Hello Nuero" sentences (and answers)."""
+        if self._gate is None:
+            self._remember(chunk)
+            return chunk
+        out = self._gate.feed(chunk)
+        if out is None:
+            return bytes(len(chunk))  # room chatter: Gemini hears nothing
+        self._remember(out)
+        self._last_activity = self._clock()
+        return out
 
     def _remember(self, chunk: bytes) -> None:
         if self._loudness is not None:
@@ -286,7 +308,11 @@ class LiveConversation:
         if self._turn_checked or not self.verified or self._speaker_check is None:
             return
         self._turn_checked = True
-        if self._speech_chunks * 0.1 < MIN_CHECK_SECONDS:
+        if self._gate is not None:
+            enough = len(self._utterance) >= GATE_MIN_CHECK_BYTES  # every "Hello Nuero" sentence
+        else:
+            enough = self._speech_chunks * 0.1 >= MIN_CHECK_SECONDS
+        if not enough:
             return
         audio = bytes(self._utterance)
         self._utterance.clear()
@@ -323,6 +349,8 @@ class LiveConversation:
             self._last_activity = self._clock()
         content = r.server_content
         if content:
+            if getattr(content, "output_transcription", None) and content.output_transcription.text:
+                self._said += content.output_transcription.text
             if content.input_transcription and content.input_transcription.text:
                 self._heard += content.input_transcription.text
                 if self._draft is not None:
@@ -336,6 +364,10 @@ class LiveConversation:
                 self._answering = False
             if content.turn_complete:
                 self._answering = False
+                if self._gate is not None and (
+                        self._said.strip().endswith("?") or self._draft is not None or not self.verified):
+                    self._gate.open_for_reply(REPLY_WINDOW_S)  # Nuero asked something: let the answer in
+                self._said = ""
                 if self._heard and not self._heard_private:
                     log.info("Heard: %r", self._heard.strip())
                 self._heard_private = False

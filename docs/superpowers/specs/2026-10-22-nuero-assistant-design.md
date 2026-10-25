@@ -329,3 +329,15 @@ Replaces the logo orb (N + waves + silver rim), chosen by the owner after live p
 - Reacts to sound through one shared `Loudness` meter: the owner's voice (mic, after echo
   cancelling) and Nuero's voice (speaker). Louder = stronger colours, faster swirl, heartbeat swell.
   Thinking swirls on its own; doze is dimmed; offline is grey.
+
+### 14.3 "Hello Nuero" only, every sentence checked (2026-10-25)
+- Wake phrase is "Hello Nuero" only (not "Hey Nuero", not "Nuero" alone). Vosk's grammar also lists
+  the look-alikes so "Hey Nuero" is recognised as itself and refused (real test).
+- Mid-conversation a `WakeGate` (Vosk, local) lets only sentences starting with "Hello Nuero" reach
+  Gemini; room chatter is replaced by silence. Exceptions: the first sentence after waking, and an
+  answer within 8 s when Nuero just asked something ("?", pending email, passkey).
+- Every sentence that gets through (0.8 s+) is voice-checked, and every "Hello Nuero" wake is
+  checked too (within a session, against the session voice). One failed check -> "Oops, this is
+  not Ramanar" and turn off.
+- Real Live test: room chat and "Hey Nuero, open Notepad" never reached Gemini; "Hello Nuero, open
+  Notepad" opened Notepad.

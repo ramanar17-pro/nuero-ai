@@ -175,6 +175,22 @@ def test_live_turn_off_hides_the_orb_and_ends_the_session():
     assert len(lock.checked) == 2  # voice checked again after "turn off"
 
 
+def test_every_hello_nuero_is_voice_checked_even_within_a_session():
+    # Real log: "Voice check skipped: session active" - a second wake within 10 minutes was never checked.
+    class Lock(FakeLock):
+        def same_speaker(self, audio):
+            self.compared = getattr(self, "compared", 0) + 1
+            return False  # a different voice says "Hello Nuero" the second time
+
+    lock = Lock(owner=True)
+    live = FakeLive()
+    pipeline, parts = build(lock=lock, live=live, clock=Clock())
+    pipeline.run_once()
+    pipeline.run_once()
+    assert lock.compared == 1
+    assert live.starts_verified == [True, False]  # second time: not trusted, passkey needed
+
+
 def test_owner_voice_at_wake_becomes_the_conversation_voice():
     lock = FakeLock(owner=True)
     live = FakeLive()
