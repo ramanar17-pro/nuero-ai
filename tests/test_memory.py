@@ -95,3 +95,9 @@ def test_missed_reminders_are_still_due_after_the_laptop_was_off(tmp_path):
     memory.remind("write the test", datetime(2026, 10, 26, 7, 0))
     clock.now = datetime(2026, 10, 26, 9, 15)  # laptop was off at 7
     assert [e.text for e in memory.due()] == ["write the test"]
+
+
+def test_folder_and_text_exist_from_the_start(tmp_path):
+    folder = tmp_path / "Nuero's folder"
+    Memory(folder, clock=lambda: datetime(2026, 10, 25, 22, 30), open_file=lambda path: None)
+    assert "(none)" in (folder / "Nuero's memory.txt").read_text(encoding="utf-8")

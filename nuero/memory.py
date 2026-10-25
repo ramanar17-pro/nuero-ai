@@ -47,6 +47,8 @@ class Memory:
         self.entries: list[Entry] = []
         self._cleared_at = clock()
         self._load()
+        if not self.data_file.exists():
+            self._save()  # the folder is there from the start, ready for the owner to look at
 
     # ---- what the owner asks for ----
 
