@@ -15,6 +15,9 @@ ERROR_MESSAGE = "Sorry, something went wrong."
 NOT_YOU = "I'm not sure it's you. Say your passkey."
 WRONG = "That's not right."
 LOCKED = "Locked for 5 minutes."
+WRITE_PASSKEY = "Write the passkey below."
+TRY_AGAIN = "That's not right. Try again."
+LOCKED_TYPED = "Too many wrong tries. Nuero is locked for 5 minutes."
 KEY_PROBLEM = "Gemini API key is missing or wrong — run install.py"
 MIC_PROBLEM = "Nuero can't find a microphone"
 MIC_RETRY_SECONDS = 30
@@ -25,7 +28,7 @@ SESSION_IDLE_SECONDS = 10 * 60  # after this long without a command, check the v
 class Pipeline:
     def __init__(self, wake, ears, lock, brain, speaker, emit, notify, capture_window,
                  dispatch_fn=dispatch, sleep=time.sleep, route_fn=route, clock=time.monotonic,
-                 live_factory=None, confirm_wake=None):
+                 live_factory=None, confirm_wake=None, ask_passkey=None, say_line=None):
         self._wake = wake
         self._ears = ears
         self._lock = lock
@@ -40,6 +43,8 @@ class Pipeline:
         self._clock = clock
         self._live_factory = live_factory  # run_action -> conversation with .run(first_audio)
         self._confirm_wake = confirm_wake  # wake audio -> really "Hey Nuero"? (a second opinion)
+        self._ask_passkey = ask_passkey  # shows the box near the orb -> typed text, or None if closed
+        self._say_line = say_line or self._say  # Nuero's own (Live) voice for its fixed sentences
         self.paused = False
         self._stopped = False
         self._sleep_requested = False
@@ -114,6 +119,12 @@ class Pipeline:
             owner = self._lock.is_owner(wake_audio)
             if owner:
                 self._lock.start_session(wake_audio)  # later speech is compared with this voice
+        if not owner and self._ask_passkey is not None:
+            if not self._typed_passkey_ok():
+                self._turn_off()
+                return
+            self._lock.start_session(wake_audio)  # the voice that typed it is this conversation's voice
+            owner = True
         # Live asks for the passkey itself (same voice) when the wake voice isn't recognised, or when a
         # different voice speaks later in the conversation; actions are blocked until it's right.
         conversation = self._live_factory(lambda name, args: self._run_live_action(name, args, target))
@@ -133,6 +144,26 @@ class Pipeline:
             self._doze = True  # the talk is over; the orb stays, dimmed, until "Hey Nuero"
             if conversation.verified:
                 self._session_until = self._clock() + SESSION_IDLE_SECONDS
+
+    def _typed_passkey_ok(self) -> bool:
+        """'Write the passkey below.' The passkey is typed (dots only), never spoken or logged."""
+        self._line(WRITE_PASSKEY)
+        while True:
+            typed = self._ask_passkey()
+            if typed is None:
+                log.info("Passkey box closed")
+                return False
+            result = self._lock.try_passkey(typed)
+            if result == "ok":
+                return True
+            if result == "locked":
+                self._line(LOCKED_TYPED)
+                return False
+            self._line(TRY_AGAIN)
+
+    def _line(self, text: str) -> None:
+        self._emit("speaking")
+        self._say_line(text)
 
     def _run_live_action(self, name: str, args: dict, target) -> str:
         if name == "shutdown_now":

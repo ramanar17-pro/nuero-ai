@@ -216,3 +216,37 @@ def test_wake_check_logs_what_whisper_heard_when_it_says_no(caplog):
         assert confirm(b"audio") is False
     assert "Whisper heard: 'Hello Nwiro, open notepad'" in caplog.text  # only the start, never a whole sentence
     assert main.make_wake_check(lambda audio: "Hey Nuero.")(b"audio") is True
+
+
+def test_owners_voice_wakes_nuero_even_when_whisper_mishears_the_name():
+    # Real log 10:30-10:32: the owner said "Hey Nuero" 5 times; Whisper wrote "and you know" each time.
+    heard = []
+    confirm = main.make_wake_check(lambda audio: heard.append(audio) or "and you know", is_owner=lambda audio: True)
+    assert confirm(b"audio") is True
+    assert heard == []  # Whisper isn't even needed
+
+
+def test_unknown_voice_still_needs_whisper_to_hear_hey():
+    confirm = main.make_wake_check(lambda audio: "and you know", is_owner=lambda audio: False)
+    assert confirm(b"audio") is False
+    confirm = main.make_wake_check(lambda audio: "Hey Nuero.", is_owner=lambda audio: False)
+    assert confirm(b"audio") is True  # a stranger can wake it, and is then asked for the passkey
+
+
+def test_passkey_sentences_are_said_in_nuero_s_own_voice(monkeypatch, tmp_path):
+    from nuero.config import Settings
+    from nuero.pipeline import LOCKED_TYPED, TRY_AGAIN, WRITE_PASSKEY
+
+    monkeypatch.setattr(main, "VOICE_CACHE", tmp_path)
+    recorded = []
+
+    async def fake_record(client, model, voice, text):
+        recorded.append(text)
+        return b"pcm:" + text.encode()
+
+    monkeypatch.setattr("nuero.live.record_sentence", fake_record)
+    clips = {}
+    main.prepare_clips(Settings(owner_name="Ramanar"), None, clips)
+    for line in (WRITE_PASSKEY, TRY_AGAIN, LOCKED_TYPED):
+        assert clips[line] == b"pcm:" + line.encode()
+    assert clips["intruder"] == b"pcm:Oops, this is not Ramanar."

@@ -216,3 +216,14 @@ def test_three_wrong_locks_for_five_minutes(files):
     clock.t = 301
     assert not lock.is_locked()
     assert lock.try_passkey("blue tiger") == "ok"
+
+
+def test_owner_is_not_thrown_out_when_the_short_start_clip_is_a_poor_match(files):
+    # Real numbers (10:36): the owner's own sentences scored 0.40 and 0.65 against the short
+    # "Hey Nuero" clip, and got "Oops". Matching the owner's set-up voiceprint is enough.
+    voices = {b"hey nuero": np.array([0.2, 0.98]), b"owner sentence": np.array([0.95, 0.31]),
+              b"friend": np.array([0.3, -0.954])}
+    lock = make_lock(files, embed=lambda audio: voices[audio])  # voiceprint (1, 0), threshold 0.8
+    lock.start_session(b"hey nuero")
+    assert lock.same_speaker(b"owner sentence")
+    assert not lock.same_speaker(b"friend")  # matches neither: still "Oops"

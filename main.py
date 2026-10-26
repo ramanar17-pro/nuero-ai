@@ -95,14 +95,19 @@ def load_or_record(path: Path, record) -> bytes | None:
 
 
 def prepare_clips(settings, client, clips: dict) -> None:
-    from nuero.live import record_sentence
+    """Nuero's fixed sentences, in its own Live voice: recorded once, then loaded from disk."""
+    from nuero import live
+    from nuero.pipeline import LOCKED_TYPED, TRY_AGAIN, WRITE_PASSKEY
 
-    text = intruder_sentence(settings)
-    key = hashlib.sha1(f"{settings.live_voice}|{text}".encode()).hexdigest()[:10]
-    clips["intruder"] = load_or_record(
-        VOICE_CACHE / f"intruder_{key}.pcm",
-        lambda: asyncio.run(record_sentence(client, settings.live_model, settings.live_voice, text)),
-    )
+    sentences = {"intruder": intruder_sentence(settings), WRITE_PASSKEY: WRITE_PASSKEY,
+                 TRY_AGAIN: TRY_AGAIN, LOCKED_TYPED: LOCKED_TYPED}
+    for name, text in sentences.items():
+        key = hashlib.sha1(f"{settings.live_voice}|{text}".encode()).hexdigest()[:10]
+        prefix = "intruder" if name == "intruder" else "line"
+        clips[name] = load_or_record(
+            VOICE_CACHE / f"{prefix}_{key}.pcm",
+            lambda text=text: asyncio.run(live.record_sentence(client, settings.live_model, settings.live_voice, text)),
+        )
 
 
 def echo_for(settings, make=None):
@@ -196,11 +201,17 @@ def start_memory(settings, client, player, speaker, pipeline, bridge) -> None:
     threading.Thread(target=clock.run_forever, name="nuero-reminders", daemon=True).start()
 
 
-def make_wake_check(transcribe):
-    """Whisper's second opinion on a possible "Hey Nuero"; logs the first few words when it says no."""
+def make_wake_check(transcribe, is_owner=lambda audio: False):
+    """Second opinion on a possible "Hey Nuero"; logs the first few words when it says no.
+
+    The owner's own voice is enough: Whisper can't spell "Nuero" and wrote the owner's real
+    "Hey Nuero" as "and you know" (real log). Any other voice needs Whisper to hear "Hey".
+    """
     from nuero.wake import confirms_hey_nuero
 
     def check(audio: bytes) -> bool:
+        if is_owner(audio):
+            return True
         heard = transcribe(audio)
         if confirms_hey_nuero(heard):
             return True
@@ -210,7 +221,7 @@ def make_wake_check(transcribe):
     return check
 
 
-def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
+def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None, ask_passkey=None):
     from google import genai
 
     from nuero.actions.writing import capture_foreground
@@ -246,7 +257,9 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
         capture_window=capture_foreground,
         live_factory=live_factory,
         # the always-on detector sometimes mistakes other talk for "Hey Nuero": Whisper double-checks
-        confirm_wake=make_wake_check(ears.transcribe_plain),
+        confirm_wake=make_wake_check(ears.transcribe_plain, lock.is_owner),
+        ask_passkey=ask_passkey,  # an unknown voice types the passkey in the bar under the drop
+        say_line=make_speaker(clips.get, player, speaker.say),  # in Nuero's own voice, if recorded
     )
     start_memory(settings, client, player, speaker, pipeline, bridge)
     return pipeline
@@ -281,7 +294,12 @@ def main() -> int:
     )
 
     api_key = load_api_key()
-    pipeline = build_pipeline(settings, api_key, lock, bridge, loudness) if api_key and VOSK_DIR.is_dir() else None
+    from nuero.orb.passkey_box import PasskeyAsker, PasskeyBox
+
+    passkey_box = PasskeyBox(settings.orb_size, settings.orb_margin)
+    asker = PasskeyAsker(passkey_box)
+    pipeline = (build_pipeline(settings, api_key, lock, bridge, loudness, ask_passkey=asker.ask)
+                if api_key and VOSK_DIR.is_dir() else None)
 
     def set_paused(paused: bool) -> None:
         if pipeline:

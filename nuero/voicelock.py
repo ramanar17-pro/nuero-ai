@@ -173,9 +173,13 @@ class VoiceLock:
             log.warning("Voice check failed", exc_info=True)
             return True  # not enough voice to judge: don't throw the owner out
         score = float(np.dot(emb, self._session_ref))
-        log.info("Conversation voice score %.2f", score)
         if score < SESSION_MATCH:
-            return False
+            # The start clip is short ("Hey Nuero"), so the owner's own sentences can score low against
+            # it (real: 0.40, 0.65); matching the set-up voiceprint is enough.
+            owner_score = self._owner_score(emb)
+            log.info("Conversation voice score %.2f, owner voice %.2f", score, owner_score)
+            return owner_score >= self._threshold
+        log.info("Conversation voice score %.2f", score)
         blended = (1 - SESSION_LEARN_RATE) * self._session_ref + SESSION_LEARN_RATE * emb
         self._session_ref = blended / np.linalg.norm(blended)
         return True
@@ -196,11 +200,16 @@ class VoiceLock:
         except Exception:
             log.info("Voice check warm-up failed", exc_info=True)
 
+    def _owner_score(self, emb) -> float:
+        if not self.has_voiceprint():
+            return 0.0
+        return float(np.dot(emb, np.load(self._voiceprint_path)))
+
     def is_owner(self, audio: bytes) -> bool:
         if not self.has_voiceprint():
             return False
         try:
-            score = float(np.dot(self._embed(audio), np.load(self._voiceprint_path)))
+            score = self._owner_score(self._embed(audio))
         except Exception:
             log.warning("Voice check failed", exc_info=True)
             return False

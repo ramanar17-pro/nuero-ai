@@ -503,3 +503,63 @@ def test_pipeline_is_busy_only_during_a_conversation_and_remembers_the_orb():
     assert seen == [True]
     assert not pipeline.busy
     assert pipeline.rest_state == "doze"  # a reminder puts the orb back like this afterwards
+
+
+def build_typed(lock, typed, live=None, clock=None):
+    """A pipeline whose passkey is typed in the box near the orb."""
+    pipeline, parts = build(lock=lock, live=live or FakeLive(), clock=clock)
+    parts.lines, parts.typed = [], list(typed)
+    pipeline._say_line = lambda text: parts.lines.append(text)
+    pipeline._ask_passkey = lambda: parts.typed.pop(0) if parts.typed else None
+    return pipeline, parts
+
+
+def test_unknown_voice_is_asked_to_type_the_passkey():
+    from nuero.pipeline import WRITE_PASSKEY
+
+    lock = FakeLock(owner=False, passkey=["ok"])
+    live = FakeLive()
+    pipeline, parts = build_typed(lock, ["blue tigers singing"], live=live)
+    pipeline.run_once()
+    assert parts.lines == [WRITE_PASSKEY]  # "Write the passkey below."
+    assert live.starts_verified == [True]  # right passkey: the conversation goes ahead
+    assert lock.sessions == [b"wake-audio"]  # and this voice is the conversation's voice
+
+
+def test_wrong_typed_passkey_can_be_tried_again():
+    from nuero.pipeline import TRY_AGAIN, WRITE_PASSKEY
+
+    lock = FakeLock(owner=False, passkey=["wrong", "ok"])
+    live = FakeLive()
+    pipeline, parts = build_typed(lock, ["nope", "blue tigers singing"], live=live)
+    pipeline.run_once()
+    assert parts.lines == [WRITE_PASSKEY, TRY_AGAIN]
+    assert live.starts_verified == [True]
+
+
+def test_typed_passkey_lockout_turns_nuero_off():
+    from nuero.pipeline import LOCKED_TYPED
+
+    lock = FakeLock(owner=False, passkey=["wrong", "wrong", "locked"])
+    live = FakeLive()
+    pipeline, parts = build_typed(lock, ["a", "b", "c"], live=live)
+    pipeline.run_once()
+    assert parts.lines[-1] == LOCKED_TYPED
+    assert live.started_with == []  # no conversation
+    assert parts.states[-1] == "sleep"
+
+
+def test_closing_the_passkey_box_turns_nuero_off():
+    lock = FakeLock(owner=False)
+    live = FakeLive()
+    pipeline, parts = build_typed(lock, [], live=live)  # Esc / nothing typed in time
+    pipeline.run_once()
+    assert live.started_with == []
+    assert parts.states[-1] == "sleep"
+
+
+def test_owner_is_never_asked_to_type():
+    live = FakeLive()
+    pipeline, parts = build_typed(FakeLock(owner=True), [], live=live)
+    pipeline.run_once()
+    assert parts.lines == [] and live.starts_verified == [True]
