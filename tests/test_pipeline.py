@@ -176,7 +176,7 @@ def test_live_turn_off_hides_the_orb_and_ends_the_session():
 
 
 def test_false_wake_is_ignored_without_showing_the_orb():
-    # Real log: the orb popped up at 22:23:55 although nobody said "Hello Nuero" (voice 0.55).
+    # Real log: the orb popped up at 22:23:55 although nobody said "Hey Nuero" (voice 0.55).
     live = FakeLive()
     pipeline, parts = build(live=live)
     pipeline._confirm_wake = lambda audio: False
@@ -193,12 +193,12 @@ def test_confirmed_wake_goes_ahead():
     assert live.started_with == [b"wake-audio"]
 
 
-def test_every_hello_nuero_is_voice_checked_even_within_a_session():
+def test_every_hey_nuero_is_voice_checked_even_within_a_session():
     # Real log: "Voice check skipped: session active" - a second wake within 10 minutes was never checked.
     class Lock(FakeLock):
         def same_speaker(self, audio):
             self.compared = getattr(self, "compared", 0) + 1
-            return False  # a different voice says "Hello Nuero" the second time
+            return False  # a different voice says "Hey Nuero" the second time
 
     lock = Lock(owner=True)
     live = FakeLive()

@@ -107,7 +107,7 @@ def test_talking_over_nuero_can_be_switched_on_later():
     assert main.echo_for(Settings(interrupt_while_speaking=True), make=lambda: "ECHO") == "ECHO"
 
 
-def test_live_factory_uses_the_hello_nuero_gate():
+def test_live_factory_uses_the_hey_nuero_gate():
     from nuero.config import Settings
 
     make_gate = object()
@@ -211,8 +211,8 @@ def test_nuero_folder_lives_in_documents(tmp_path, monkeypatch):
 
 
 def test_wake_check_logs_what_whisper_heard_when_it_says_no(caplog):
-    confirm = main.make_wake_check(lambda audio: "Hey Nwiro, open notepad and type a very long letter")
+    confirm = main.make_wake_check(lambda audio: "Hello Nwiro, open notepad and type a very long letter")
     with caplog.at_level("INFO", logger="nuero"):
         assert confirm(b"audio") is False
-    assert "Whisper heard: 'Hey Nwiro, open notepad'" in caplog.text  # only the start, never a whole sentence
-    assert main.make_wake_check(lambda audio: "Hello Nuero.")(b"audio") is True
+    assert "Whisper heard: 'Hello Nwiro, open notepad'" in caplog.text  # only the start, never a whole sentence
+    assert main.make_wake_check(lambda audio: "Hey Nuero.")(b"audio") is True

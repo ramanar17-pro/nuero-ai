@@ -28,7 +28,7 @@ INTRUDER = "intruder"  # a different voice spoke mid-conversation: "Oops, this i
 
 LIVE_PROMPT = (
     "You are Nuero, the owner's personal voice assistant on their Windows laptop. "
-    "The owner wakes you by saying 'Hello Nuero'; that phrase is not a request. "
+    "The owner wakes you by saying 'Hey Nuero'; that phrase is not a request. "
     "Call a tool whenever a request matches one. For open_app, use the app's full official name. "
     "Reply in one or two short spoken sentences, in English. "
     "Answer questions yourself, out loud. Never open a browser tab to answer a question: only use "
@@ -92,8 +92,8 @@ MIN_CHECK_SECONDS = 1.5  # shorter phrases ("yes", "okay") are too short to judg
 BARGE_RMS = 350
 BARGE_CHUNKS = 4
 STRIKES_FOR_OOPS = 1  # the owner's rule: any other voice, first time -> "Oops" and turn off
-FIRST_SENTENCE_S = 8.0  # after "Hello Nuero", the first sentence needs no second "Hello Nuero"
-REPLY_WINDOW_S = 8.0  # after Nuero asks something, the answer needs no "Hello Nuero"
+FIRST_SENTENCE_S = 8.0  # after "Hey Nuero", the first sentence needs no second "Hey Nuero"
+REPLY_WINDOW_S = 8.0  # after Nuero asks something, the answer needs no "Hey Nuero"
 GATE_MIN_CHECK_BYTES = int(16000 * 2 * 0.8)  # every sentence of 0.8 s+ is voice-checked
 MAX_UTTERANCE_BYTES = 16000 * 2 * 15
 _RESULTS = {
@@ -151,7 +151,7 @@ class LiveConversation:
         self._intruder_audio = intruder_audio  # "Oops, this is not <owner>." recorded in the same voice
         self._echo = echo_canceller  # removes Nuero's own voice from the mic, so it can listen while talking
         self._loudness = loudness  # tells the orb how loud the owner is speaking
-        # Lets only sentences starting with "Hello Nuero" (or answers to Nuero) through to Gemini.
+        # Lets only sentences starting with "Hey Nuero" (or answers to Nuero) through to Gemini.
         self._gate_factory = gate_factory
 
     def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None,
@@ -289,7 +289,7 @@ class LiveConversation:
                 return
 
     def _admit(self, chunk: bytes) -> bytes:
-        """What Gemini hears from the owner's side: only "Hello Nuero" sentences (and answers)."""
+        """What Gemini hears from the owner's side: only "Hey Nuero" sentences (and answers)."""
         if self._gate is None:
             self._remember(chunk)
             return chunk
@@ -315,7 +315,7 @@ class LiveConversation:
             return
         self._turn_checked = True
         if self._gate is not None:
-            enough = len(self._utterance) >= GATE_MIN_CHECK_BYTES  # every "Hello Nuero" sentence
+            enough = len(self._utterance) >= GATE_MIN_CHECK_BYTES  # every "Hey Nuero" sentence
         else:
             enough = self._speech_chunks * 0.1 >= MIN_CHECK_SECONDS
         if not enough:

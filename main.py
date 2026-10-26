@@ -197,12 +197,12 @@ def start_memory(settings, client, player, speaker, pipeline, bridge) -> None:
 
 
 def make_wake_check(transcribe):
-    """Whisper's second opinion on a possible "Hello Nuero"; logs the first few words when it says no."""
-    from nuero.wake import confirms_hello_nuero
+    """Whisper's second opinion on a possible "Hey Nuero"; logs the first few words when it says no."""
+    from nuero.wake import confirms_hey_nuero
 
     def check(audio: bytes) -> bool:
         heard = transcribe(audio)
-        if confirms_hello_nuero(heard):
+        if confirms_hey_nuero(heard):
             return True
         logging.getLogger("nuero").info("Whisper heard: %r", " ".join(heard.split()[:4]))
         return False
@@ -231,7 +231,7 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     player = AudioPlayer(loudness=loudness)
     live_factory = make_live_factory(
         settings, client, player, bridge.state.emit, clips, echo, loudness,
-        gate_factory=wake.make_gate,  # mid-conversation, only "Hello Nuero" sentences reach Gemini
+        gate_factory=wake.make_gate,  # mid-conversation, only "Hey Nuero" sentences reach Gemini
     )
     if live_factory:
         threading.Thread(target=prepare_clips, args=(settings, client, clips), daemon=True).start()
@@ -245,7 +245,7 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
         notify=bridge.notice.emit,
         capture_window=capture_foreground,
         live_factory=live_factory,
-        # the always-on detector sometimes mistakes other talk for "Hello Nuero": Whisper double-checks
+        # the always-on detector sometimes mistakes other talk for "Hey Nuero": Whisper double-checks
         confirm_wake=make_wake_check(ears.transcribe_plain),
     )
     start_memory(settings, client, player, speaker, pipeline, bridge)

@@ -39,7 +39,7 @@ class Pipeline:
         self._route = route_fn
         self._clock = clock
         self._live_factory = live_factory  # run_action -> conversation with .run(first_audio)
-        self._confirm_wake = confirm_wake  # wake audio -> really "Hello Nuero"? (a second opinion)
+        self._confirm_wake = confirm_wake  # wake audio -> really "Hey Nuero"? (a second opinion)
         self.paused = False
         self._stopped = False
         self._sleep_requested = False
@@ -74,7 +74,7 @@ class Pipeline:
         if wake_audio is None:
             return
         if self._confirm_wake is not None and not self._confirm_wake(wake_audio):
-            log.info("Not really 'Hello Nuero': ignored, orb stays hidden")
+            log.info("Not really 'Hey Nuero': ignored, orb stays hidden")
             return
         target = self._capture_window()
         self.busy = True
@@ -105,7 +105,7 @@ class Pipeline:
         if self._live_factory is None:
             return self._handle_classic(wake_audio, target)
         if self._clock() < self._session_until:
-            # Every "Hello Nuero" is checked: within a session, against the voice verified earlier.
+            # Every "Hey Nuero" is checked: within a session, against the voice verified earlier.
             owner = self._lock.same_speaker(wake_audio)
             if not owner:
                 log.info("Wake voice differs from this session's voice: passkey needed")

@@ -346,7 +346,7 @@ def test_send_without_a_prepared_email():
 
 
 class FakeGate:
-    """Lets through the chunk numbers listed in `open_at` (as if they followed "Hello Nuero")."""
+    """Lets through the chunk numbers listed in `open_at` (as if they followed "Hey Nuero")."""
 
     def __init__(self, open_at=()):
         self.open_at = set(open_at)
@@ -379,12 +379,12 @@ def test_room_chatter_never_reaches_gemini():
     assert all(c == bytes(len(c)) for c in r.session.sent_audio[1:])
 
 
-def test_hello_nuero_sentences_reach_gemini():
+def test_hey_nuero_sentences_reach_gemini():
     r = converse_gated([], FakeGate(open_at={3, 4}))
     assert r.session.sent_audio[3] == SPEECH and r.session.sent_audio[4] == SPEECH
 
 
-def test_first_sentence_after_waking_needs_no_second_hello():
+def test_first_sentence_after_waking_needs_no_second_hey():
     gate = FakeGate()
     converse_gated([], gate)
     assert gate.replies and gate.replies[0] >= 5
@@ -405,7 +405,7 @@ def test_a_plain_answer_does_not_open_the_door():
 def test_every_sentence_is_voice_checked_and_one_wrong_voice_is_enough():
     # Real log: a friend with a similar voice kept getting answers; nothing was ever checked.
     checked = []
-    gate = FakeGate(open_at=set(range(2, 12)))  # a 1-second "Hello Nuero, ..." sentence
+    gate = FakeGate(open_at=set(range(2, 12)))  # a 1-second "Hey Nuero, ..." sentence
     r = converse_gated([[resp(data=b"ANSWER"), resp(turn_complete=True)]], gate,
                        speaker_check=lambda audio: checked.append(len(audio)) or False, after_chunks=12)
     assert checked  # judged even though it was only about a second long
