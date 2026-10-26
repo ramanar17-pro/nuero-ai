@@ -125,28 +125,23 @@ def enroll_voice() -> None:
 
 
 def choose_passkey() -> None:
-    from nuero.ears import Ears
-    from nuero.voicelock import check_passkey, normalize_passkey, save_passkey
+    """Typed and hidden: the passkey is typed in the bar under the drop, never said out loud."""
+    from nuero.voicelock import check_passkey, save_typed_passkey
 
-    ears = Ears(start_timeout=8, max_seconds=10)
     if PASSKEY.exists():
-        heard = _record(ears, "\nSay your CURRENT passkey:")
-        if not check_passkey(heard.text, PASSKEY):
+        if not check_passkey(getpass.getpass("\nType your CURRENT passkey (hidden): "), PASSKEY):
             raise SystemExit("That's not the current passkey. Nothing was changed.")
     while True:
-        first = getpass.getpass("\nType your new passkey phrase, e.g. 'blue tiger seven' (hidden): ")
-        if len(first.split()) < 2:
-            print("Use at least two words.")
+        first = getpass.getpass("\nType your NEW passkey (hidden; capitals, numbers and symbols count): ")
+        if len(first.strip()) < 6:
+            print("Use at least 6 characters.")
             continue
-        if normalize_passkey(getpass.getpass("Type it again: ")) != normalize_passkey(first):
+        if getpass.getpass("Type it again: ").strip() != first.strip():
             print("Those don't match. Try again.")
             continue
-        heard = _record(ears, "Now SAY your passkey out loud:")
-        if normalize_passkey(heard.text) == normalize_passkey(first):
-            break
-        print(f'I heard "{heard.text}". Pick words that are easy to recognise and try again.')
-    save_passkey(first, PASSKEY)
-    print("Passkey saved.")
+        break
+    save_typed_passkey(first, PASSKEY)
+    print("Passkey saved. Nuero uses it from now on.")
 
 
 def pythonw_path(executable: str = sys.executable) -> Path:

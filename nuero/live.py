@@ -155,23 +155,25 @@ class LiveConversation:
         self._gate_factory = gate_factory
 
     def run(self, first_audio: bytes, verify=None, start_verified=None, speaker_check=None,
-            adopt_voice=None) -> str:
+            adopt_voice=None, typed_check=None) -> str:
         """Talk until "turn off" or `idle_seconds` of quiet.
 
         verify: passkey checker (phrase -> "ok" / "wrong" / "locked"); Live asks for the passkey in
             its own voice and every action is blocked until it is right.
         start_verified: was the wake voice recognised? Defaults to "no passkey checker given".
-        speaker_check: audio -> same person as at the start? Used on each longer utterance, so
-            another voice mid-conversation hears "Oops" and Nuero turns off.
+        speaker_check: audio -> same person as at the start? Used on each longer utterance.
         adopt_voice: audio -> None; after a correct passkey, that speaker's voice becomes the
             voice later speech is compared with.
-        Returns turn_off / idle / ended / unavailable / locked.
+        typed_check: () -> bool; when a voice sounds wrong, the passkey is typed in the bar under the
+            drop, and the conversation carries on if it's right. Without it: "Oops" and turn off.
+        Returns turn_off / idle / ended / unavailable / locked / intruder.
         """
         self._started = False
         self._verify = verify
         self.verified = (verify is None) if start_verified is None else start_verified
         self._speaker_check = speaker_check
         self._adopt_voice = adopt_voice
+        self._typed_check = typed_check
         try:
             return asyncio.run(self._run(first_audio))
         except Exception:
@@ -214,6 +216,7 @@ class LiveConversation:
         self._turn_checked = False
         self._strikes = 0  # failed voice checks in a row
         self._answering = False  # from Nuero's first word until Gemini says the answer is complete
+        self._typing = False  # the passkey bar is open: the quiet timer waits
         self._said = ""  # what Nuero said this turn
         self._gate = self._gate_factory() if self._gate_factory else None
         if self._gate is not None:
@@ -284,7 +287,9 @@ class LiveConversation:
             else:
                 chunk = self._admit(chunk)
             await self._send(session, chunk)
-            if self._clock() - self._last_activity > self._idle_seconds:
+            if self._typing:
+                self._last_activity = self._clock()
+            elif self._clock() - self._last_activity > self._idle_seconds:
                 self._outcome = IDLE
                 return
 
@@ -330,10 +335,30 @@ class LiveConversation:
         if self._strikes < STRIKES_FOR_OOPS:
             log.info("Voice didn't match (%d of %d): not acting on it yet", self._strikes, STRIKES_FOR_OOPS)
             return
+        self._player.clear()
+        if self._typed_check is not None:
+            # Not sure it's the same person: ask for the passkey instead of throwing them out (the
+            # owner's own voice sometimes scores low). Gemini's answer waits until it's typed.
+            log.info("Voice not sure: asking for the passkey")
+            self._typing = True
+            try:
+                typed_ok = await asyncio.to_thread(self._typed_check)
+            finally:
+                self._typing = False
+            if typed_ok:
+                self._strikes = 0
+                if self._adopt_voice:
+                    self._adopt_voice(audio)  # this voice is the conversation's voice from now on
+                self._emit("thinking")
+                return
+            log.info("No passkey: turning off")
+            self.verified = False
+            self._muted = True
+            self._outcome = INTRUDER
+            return
         log.info("Different voice detected: saying oops and turning off")
         self.verified = False
         self._muted = True  # their request gets no answer
-        self._player.clear()
         if self._intruder_audio:
             self._player.play(self._intruder_audio)
         self._outcome = INTRUDER

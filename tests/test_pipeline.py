@@ -106,7 +106,9 @@ class FakeLive:
         self.run_action = run_action
         return self
 
-    def run(self, first_audio, verify=None, start_verified=None, speaker_check=None, adopt_voice=None):
+    def run(self, first_audio, verify=None, start_verified=None, speaker_check=None, adopt_voice=None,
+            typed_check=None):
+        self.typed_checks = getattr(self, "typed_checks", []) + [typed_check]
         self.started_with.append(first_audio)
         self.adopters = getattr(self, "adopters", []) + [adopt_voice]
         self.verifiers.append(verify)
@@ -563,3 +565,25 @@ def test_owner_is_never_asked_to_type():
     pipeline, parts = build_typed(FakeLock(owner=True), [], live=live)
     pipeline.run_once()
     assert parts.lines == [] and live.starts_verified == [True]
+
+
+def test_suspicious_voice_mid_conversation_types_the_passkey_too():
+    from nuero.pipeline import WRITE_PASSKEY
+
+    lock = FakeLock(owner=True, passkey=["ok"])
+    live = FakeLive()
+    pipeline, parts = build_typed(lock, ["blue tigers singing"], live=live)
+    pipeline.run_once()
+    assert live.verifiers == [None]  # Gemini never asks for the passkey out loud
+    assert live.typed_checks[0]() is True  # what Live calls when a voice sounds wrong
+    assert parts.lines == [WRITE_PASSKEY]
+
+
+def test_backup_path_also_types_the_passkey():
+    from nuero.pipeline import WRITE_PASSKEY
+
+    lock = FakeLock(owner=False, passkey=["ok"])
+    pipeline, parts = build_typed(lock, ["blue tigers singing"], live=FakeLive("unavailable"))
+    pipeline.run_once()
+    assert parts.lines.count(WRITE_PASSKEY) == 1  # asked once, at the start; not out loud again
+    assert parts.brain.texts == ["open downloads"]

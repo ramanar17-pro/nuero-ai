@@ -111,7 +111,7 @@ class Clock:
 
 def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
              start_verified=None, speaker_check=None, mic_chunk=QUIET, after_chunks=0, intruder_audio=None,
-             adopt_voice=None):
+             adopt_voice=None, typed_check=None):
     clock = Clock()
     session = FakeSession(turns, after_chunks)
     client = FakeClient(session, error)
@@ -133,7 +133,7 @@ def converse(turns, player=None, actions=None, error=None, idle=3, verify=None,
         intruder_audio=intruder_audio,
     )
     outcome = convo.run(b"WAKE", verify=verify, start_verified=start_verified, speaker_check=speaker_check,
-                        adopt_voice=adopt_voice)
+                        adopt_voice=adopt_voice, typed_check=typed_check)
     return SimpleNamespace(outcome=outcome, session=session, client=client, player=player,
                            ran=ran, states=states, mics=mics, verified=convo.verified)
 
@@ -601,3 +601,33 @@ def test_interruption_clears_queued_voice():
 def test_connection_failure_is_unavailable():
     r = converse([], error=OSError("no internet"))
     assert r.outcome == "unavailable"
+
+
+def test_suspicious_voice_is_asked_to_type_the_passkey_and_carries_on_if_right():
+    # The owner's rule (26 Oct): recognised voice -> straight in; something "sussy" -> ask, don't throw out.
+    # Real log: the owner's own sentences often score low and used to get "Oops".
+    adopted, asked = [], []
+    player = FakePlayer()
+    r = converse(
+        other_voice_says_open_notepad(), player=player, start_verified=True,
+        speaker_check=lambda audio: False, adopt_voice=adopted.append,
+        typed_check=lambda: asked.append(1) or True,
+        mic_chunk=SPEECH, after_chunks=25, idle=40, intruder_audio=b"OOPS",
+    )
+    assert asked == [1]
+    assert r.ran == [("open_app", {"name": "notepad"})]  # what they asked for still happens
+    assert player.played == [b"SURE"]  # the answer, no "Oops"
+    assert len(adopted) == 1  # this voice is the conversation's voice from now on
+    assert r.verified and r.outcome != "intruder"
+
+
+def test_suspicious_voice_without_the_passkey_turns_nuero_off():
+    player = FakePlayer()
+    r = converse(
+        other_voice_says_open_notepad(), player=player, start_verified=True,
+        speaker_check=lambda audio: False, typed_check=lambda: False,
+        mic_chunk=SPEECH, after_chunks=25, idle=40, intruder_audio=b"OOPS",
+    )
+    assert r.ran == []
+    assert player.played == []  # no answer to them
+    assert r.outcome == "intruder" and not r.verified

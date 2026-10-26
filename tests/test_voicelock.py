@@ -227,3 +227,18 @@ def test_owner_is_not_thrown_out_when_the_short_start_clip_is_a_poor_match(files
     lock.start_session(b"hey nuero")
     assert lock.same_speaker(b"owner sentence")
     assert not lock.same_speaker(b"friend")  # matches neither: still "Oops"
+
+
+def test_typed_passkey_must_match_exactly(tmp_path):
+    # The passkey is typed now (dots in the bar), so capitals, numbers and symbols count, and
+    # nothing "close enough" gets in (the old spoken passkey had to tolerate mishearings).
+    from nuero.voicelock import check_passkey, passkey_closeness, save_typed_passkey
+
+    path = tmp_path / "pk.json"
+    save_typed_passkey("Moon#River7", path)
+    assert check_passkey("Moon#River7", path)
+    assert check_passkey("  Moon#River7 ", path)  # stray spaces around it are fine
+    for wrong in ("moon#river7", "MoonRiver7", "Moon#River", "Moon#River77", "my passkey is Moon#River7"):
+        assert not check_passkey(wrong, path), wrong
+    assert passkey_closeness("Moon#River", path) == 0.0  # nothing about it is kept to compare
+    assert "Moon" not in path.read_text(encoding="utf-8")  # only a hash is stored

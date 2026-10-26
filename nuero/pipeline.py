@@ -124,13 +124,16 @@ class Pipeline:
                 self._turn_off()
                 return
             self._lock.start_session(wake_audio)  # the voice that typed it is this conversation's voice
+            self._session_until = self._clock() + SESSION_IDLE_SECONDS
             owner = True
         # Live asks for the passkey itself (same voice) when the wake voice isn't recognised, or when a
         # different voice speaks later in the conversation; actions are blocked until it's right.
         conversation = self._live_factory(lambda name, args: self._run_live_action(name, args, target))
+        typed = self._ask_passkey is not None  # the passkey is typed in the bar, never said out loud
         outcome = conversation.run(
-            wake_audio, verify=self._lock.try_passkey, start_verified=owner,
+            wake_audio, verify=None if typed else self._lock.try_passkey, start_verified=owner,
             speaker_check=self._lock.same_speaker, adopt_voice=self._lock.start_session,
+            typed_check=self._typed_passkey_ok if typed else None,
         )
         log.info("Live conversation ended: %s", outcome)
         if outcome == "unavailable":
@@ -223,6 +226,8 @@ class Pipeline:
         return True
 
     def _passkey_ok(self) -> bool:
+        if self._ask_passkey is not None:
+            return self._typed_passkey_ok()
         self._say(NOT_YOU)
         result = self._lock.try_passkey(self._listen_text())
         if result == "ok":

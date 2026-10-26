@@ -63,6 +63,17 @@ def save_passkey(text: str, path: Path, protect=_dpapi_protect, unprotect=None) 
     Path(path).write_text(json.dumps(data), encoding="utf-8")
 
 
+def save_typed_passkey(text: str, path: Path) -> None:
+    """A passkey that is typed (dots in the bar): it must match exactly, so only a hash is kept."""
+    salt = os.urandom(16)
+    data = {"typed": True, "salt": salt.hex(), "hash": _hash_typed(text, salt).hex()}
+    Path(path).write_text(json.dumps(data), encoding="utf-8")
+
+
+def _hash_typed(text: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(text.strip().encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+
+
 def _words(text: str) -> list[str]:
     text = re.sub(r"\d", lambda m: f" {_DIGIT_WORDS[m.group()]} ", text.lower())
     return re.findall(r"[a-z]+", text.replace("'", ""))
@@ -109,6 +120,8 @@ def check_passkey(spoken: str, path: Path, unprotect=_dpapi_unprotect, protect=N
         return False
     data = json.loads(path.read_text(encoding="utf-8"))
     salt, expected = bytes.fromhex(data["salt"]), bytes.fromhex(data["hash"])
+    if data.get("typed"):
+        return hmac.compare_digest(_hash_typed(spoken, salt), expected)
 
     def matches(text: str) -> bool:
         return hmac.compare_digest(hash_passkey(text, salt), expected)

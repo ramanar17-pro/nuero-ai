@@ -36,3 +36,32 @@ def test_check_python_rejects_old_versions():
 
 def test_ten_enrollment_sentences():
     assert len(install.ENROLL_SENTENCES) == 10
+
+
+def typing(monkeypatch, answers):
+    answers = list(answers)
+    monkeypatch.setattr(install.getpass, "getpass", lambda prompt="": answers.pop(0))
+
+
+def test_change_passkey_is_all_typed(monkeypatch, tmp_path):
+    from nuero.voicelock import check_passkey, save_typed_passkey
+
+    path = tmp_path / "passkey.json"
+    save_typed_passkey("Old#Key1", path)
+    monkeypatch.setattr(install, "PASSKEY", path)
+    typing(monkeypatch, ["Old#Key1", "abc", "New$Key22", "New$Key2", "New$Key22", "New$Key22"])
+    install.choose_passkey()  # too short, then a mismatch, then right
+    assert check_passkey("New$Key22", path)
+    assert not check_passkey("Old#Key1", path)
+
+
+def test_wrong_current_passkey_changes_nothing(monkeypatch, tmp_path):
+    from nuero.voicelock import check_passkey, save_typed_passkey
+
+    path = tmp_path / "passkey.json"
+    save_typed_passkey("Old#Key1", path)
+    monkeypatch.setattr(install, "PASSKEY", path)
+    typing(monkeypatch, ["guess"])
+    with pytest.raises(SystemExit):
+        install.choose_passkey()
+    assert check_passkey("Old#Key1", path)
