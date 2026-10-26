@@ -34,9 +34,18 @@ def is_wake(result_text: str) -> bool:
     return bool(_WAKE_IN_RESULT.search(result_text.lower()))
 
 
-# Whisper's second opinion: "Hello" followed by a Nuero-sounding word (Whisper's real spellings).
+# The small detector often hears the owner's real "Hello Nuero" as "hey neuro" (real log), so this goes
+# to Whisper too; Whisper's second opinion still refuses a real "Hey Nuero".
+_MISHEARD_WAKE = re.compile(r"\bhey (neuro|nero)\b")
+_NAME = re.compile(r"\b(neuro|nero)\b")
+HELLO_THEN_NAME_CHUNKS = 12  # "hello" ... "neuro" as two pieces, up to 3 s apart (a pause between words)
+
+
+# Whisper's second opinion: it starts with "Hello" (not "Hey"). The small detector already heard the
+# name, and Whisper can't spell "Nuero" ("girl", "New Arrow", "Nwiro" in real tests), so the name isn't
+# checked here - only that it isn't a greeting to people ("Hello there", "Hello everyone").
 _CONFIRM = re.compile(
-    r"^\W*(hello|hallo|hullo|helo)[\s,]+(nuero|neuro|nero|neero|niro|nearo|nehru|nuro|nwiro|newro|new arrow)\b",
+    r"^\W*(?:[a-z']+\W+)?(hello|hallo|hullo|helo)\b(?![\s,]+(there|everyone|everybody|all|guys|friends)\b)",
     re.I,
 )
 
@@ -63,20 +72,33 @@ def strip_wake(transcript: str) -> str:
 
 
 def detect(chunks: Iterable[bytes], recognizer, should_stop: Callable[[], bool]) -> bytes | None:
+    """Audio of a possible "Hello Nuero", for Whisper to confirm; None when stopped or the audio ends."""
     buffer = bytearray()
+    since_hello = None  # chunks since a lone "hello", which may be followed by "neuro"
     for chunk in chunks:
         if should_stop():
             return None
         buffer += chunk
         if len(buffer) > MAX_BUFFER_BYTES:
             del buffer[: len(buffer) - MAX_BUFFER_BYTES]
+        if since_hello is not None:
+            since_hello += 1
+            if since_hello > HELLO_THEN_NAME_CHUNKS:
+                since_hello = None
         if recognizer.AcceptWaveform(chunk):
             text = json.loads(recognizer.Result()).get("text", "")
             if is_wake(text):
                 log.info("Wake word heard")
                 return bytes(buffer)
-            if "hello" in text.split() or "neuro" in text or "nero" in text:
+            if _MISHEARD_WAKE.search(text) or (since_hello is not None and _NAME.search(text)):
+                log.info("Maybe the wake word (%r): asking Whisper", text)
+                return bytes(buffer)
+            if "hello" in text.split() or _NAME.search(text):
                 log.info("Almost heard the wake word: %r", text)  # helps explain "Nuero didn't respond"
+            if text.split()[-1:] == ["hello"]:
+                since_hello = 0
+                continue  # keep the audio: "neuro" may come next
+            since_hello = None
             buffer.clear()
     return None
 

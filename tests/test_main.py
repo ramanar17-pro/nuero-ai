@@ -208,3 +208,11 @@ def test_speak_in_live_voice_falls_back_to_backup_voice():
 def test_nuero_folder_lives_in_documents(tmp_path, monkeypatch):
     monkeypatch.setattr(main.files, "known_folder", lambda name: tmp_path / name)
     assert main.nuero_folder() == tmp_path / "documents" / "Nuero's folder"
+
+
+def test_wake_check_logs_what_whisper_heard_when_it_says_no(caplog):
+    confirm = main.make_wake_check(lambda audio: "Hey Nwiro, open notepad and type a very long letter")
+    with caplog.at_level("INFO", logger="nuero"):
+        assert confirm(b"audio") is False
+    assert "Whisper heard: 'Hey Nwiro, open notepad'" in caplog.text  # only the start, never a whole sentence
+    assert main.make_wake_check(lambda audio: "Hello Nuero.")(b"audio") is True

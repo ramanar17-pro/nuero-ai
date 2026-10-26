@@ -196,6 +196,20 @@ def start_memory(settings, client, player, speaker, pipeline, bridge) -> None:
     threading.Thread(target=clock.run_forever, name="nuero-reminders", daemon=True).start()
 
 
+def make_wake_check(transcribe):
+    """Whisper's second opinion on a possible "Hello Nuero"; logs the first few words when it says no."""
+    from nuero.wake import confirms_hello_nuero
+
+    def check(audio: bytes) -> bool:
+        heard = transcribe(audio)
+        if confirms_hello_nuero(heard):
+            return True
+        logging.getLogger("nuero").info("Whisper heard: %r", " ".join(heard.split()[:4]))
+        return False
+
+    return check
+
+
 def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     from google import genai
 
@@ -205,7 +219,7 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
     from nuero.ears import Ears
     from nuero.pipeline import Pipeline
     from nuero.voice import Speaker
-    from nuero.wake import WakeListener, confirms_hello_nuero
+    from nuero.wake import WakeListener
 
     ears = Ears(settings.listen_start_timeout_s, settings.listen_max_s)
     speaker = Speaker(settings.voice)
@@ -232,7 +246,7 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None):
         capture_window=capture_foreground,
         live_factory=live_factory,
         # the always-on detector sometimes mistakes other talk for "Hello Nuero": Whisper double-checks
-        confirm_wake=lambda audio: confirms_hello_nuero(ears.transcribe_plain(audio)),
+        confirm_wake=make_wake_check(ears.transcribe_plain),
     )
     start_memory(settings, client, player, speaker, pipeline, bridge)
     return pipeline

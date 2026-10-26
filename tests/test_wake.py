@@ -81,6 +81,13 @@ def test_answer_window_expires():
         ("Hello New Arrow.", True),
         ("Hello Nuero, what is the weather?", True),
         ("hello neuro", True),
+        ("Okay, Hello Nuero.", True),                   # a word before it is fine
+        # Whisper can't spell "Nuero" (real test: "girl"); the small detector already heard the name,
+        # so Whisper only has to confirm it was "Hello", not "Hey".
+        ("Hello, girl. What is the weather?", True),
+        ("Hello.", True),
+        ("Hey girl, open note.", False),
+        ("Hello everyone, welcome back.", False),
         ("Hey Nwiro, Open Notepad.", False),            # "Hey Nuero" is not the wake phrase
         ("I bought only one shirt from the shop today.", False),  # room chat
         ("Hello there, how are you doing?", False),     # "Hello" alone is not enough
@@ -122,9 +129,9 @@ def test_detect_returns_audio_of_the_wake_utterance():
 
 
 def test_wake_and_near_misses_are_logged(caplog):
-    recognizer = FakeRecognizer(["hello [unk]", "neuro", "the", "hello neuro"])
+    recognizer = FakeRecognizer(["hello [unk]", "the", "neuro", "the", "hello neuro"])
     with caplog.at_level("INFO", logger="nuero.wake"):
-        detect([b"a", b"b", b"c", b"d"], recognizer, lambda: False)
+        detect([b"a", b"b", b"c", b"d", b"e"], recognizer, lambda: False)
     assert "Almost heard the wake word: 'hello [unk]'" in caplog.text
     assert "Almost heard the wake word: 'neuro'" in caplog.text  # "Nuero" alone doesn't wake it
     assert "'the'" not in caplog.text  # ordinary talk isn't logged
@@ -172,3 +179,25 @@ def test_is_wake(text, expected):
 )
 def test_strip_wake(transcript, expected):
     assert strip_wake(transcript) == expected
+
+
+def test_misheard_hello_nuero_goes_to_whisper():
+    # Real log: the owner's "Hello Nuero" came out of the small detector as "hey neuro" every time,
+    # and was thrown away before Whisper could hear it. Whisper still refuses a real "Hey Nuero".
+    recognizer = FakeRecognizer(["the", "hey neuro"])
+    assert detect([b"aaaa", b"bbbb"], recognizer, lambda: False) == b"bbbb"
+
+
+def test_hello_and_nuero_heard_as_two_pieces_still_count():
+    # Real log: "hello" then "neuro" as separate results when the owner paused between the words.
+    recognizer = FakeRecognizer(["hello", None, "neuro"])
+    assert detect([b"aaaa", b"bbbb", b"cccc"], recognizer, lambda: False) == b"aaaabbbbcccc"
+
+
+def test_hello_long_before_nuero_does_not_count():
+    recognizer = FakeRecognizer(["hello"] + [None] * 20 + ["neuro"])
+    assert detect([b"x"] * 22, recognizer, lambda: False) is None
+
+
+def test_nuero_alone_still_does_not_wake():
+    assert detect([b"aaaa"], FakeRecognizer(["neuro"]), lambda: False) is None
