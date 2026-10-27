@@ -104,6 +104,7 @@ def detect(chunks: Iterable[bytes], recognizer, should_stop: Callable[[], bool])
 
 
 QUIET_RMS = 150  # below this a 100 ms chunk counts as silence
+HOLD_MAX_S = 6.0  # a held sentence is checked after this long even if the video never goes quiet
 PREROLL_S = 3.0  # how much recent audio is kept, so "Hey Nuero" itself is included
 
 
@@ -117,10 +118,16 @@ class WakeGate:
 
     Everything else said in the room stays silent (real log: Nuero answered people chatting nearby).
     open_for_reply() lets one answer through without the wake phrase, e.g. after "Shall I send it?".
+    While strict() (another app is making sound), a "Hey Nuero" sentence is held until it ends and only
+    sent if confirm(sentence) agrees: a video's "hey neuro" muted the volume (real log, 27 Oct).
     """
 
-    def __init__(self, recognizer, close_after_s: float = 1.2, clock=time.monotonic):
+    def __init__(self, recognizer, close_after_s: float = 1.2, clock=time.monotonic,
+                 strict=lambda: False, confirm=None):
         self._rec = recognizer
+        self._strict = strict
+        self._confirm = confirm
+        self._holding = False
         self._close_after = close_after_s
         self._clock = clock
         self._preroll = bytearray()
@@ -142,6 +149,8 @@ class WakeGate:
         """Audio to send to Gemini now, or None to send silence."""
         if self.is_open:
             return self._continue(chunk)
+        if self._holding:
+            return self._hold(chunk)
         self._preroll += chunk
         if len(self._preroll) > SAMPLE_RATE * 2 * PREROLL_S:
             del self._preroll[: len(self._preroll) - int(SAMPLE_RATE * 2 * PREROLL_S)]
@@ -156,9 +165,35 @@ class WakeGate:
         else:
             text = json.loads(self._rec.PartialResult()).get("partial", "")
         if is_wake(text):
+            if self._confirm is not None and self._strict():
+                log.info("Hey Nuero heard mid-conversation while other sound plays: checking it first")
+                self._holding = True
+                self._quiet_s = 0.0
+                self._sentence = bytearray(self._preroll)
+                self._preroll.clear()
+                self._rec.Reset()
+                return None
             log.info("Hey Nuero heard mid-conversation")
             return self._open(bytes(self._preroll))
         return None
+
+    def _hold(self, chunk: bytes) -> bytes | None:
+        self._sentence += chunk
+        if _rms(chunk) > QUIET_RMS:
+            self._quiet_s = 0.0
+        else:
+            self._quiet_s += len(chunk) / (SAMPLE_RATE * 2)
+        ended = self._quiet_s >= self._close_after - 1e-9
+        if not ended and len(self._sentence) < SAMPLE_RATE * 2 * HOLD_MAX_S:
+            return None
+        self._holding = False
+        sentence = bytes(self._sentence)
+        self._sentence.clear()
+        if not self._confirm(sentence):
+            log.info("Not really 'Hey Nuero' (other sound playing): Gemini doesn't hear it")
+            return None
+        self._finished = sentence
+        return sentence  # all at once: Gemini takes audio faster than real time
 
     def _open(self, audio: bytes) -> bytes:
         self.is_open = True
@@ -188,10 +223,11 @@ class WakeListener:
         SetLogLevel(-1)
         self._model = Model(str(model_dir))
 
-    def make_gate(self) -> WakeGate:
+    def make_gate(self, strict=lambda: False, confirm=None) -> WakeGate:
         from vosk import KaldiRecognizer
 
-        return WakeGate(KaldiRecognizer(self._model, SAMPLE_RATE, json.dumps(GRAMMAR)))
+        return WakeGate(KaldiRecognizer(self._model, SAMPLE_RATE, json.dumps(GRAMMAR)),
+                        strict=strict, confirm=confirm)
 
     def wait(self, should_stop: Callable[[], bool] = lambda: False) -> bytes | None:
         """Block until the wake phrase is heard. The mic is released when this returns."""

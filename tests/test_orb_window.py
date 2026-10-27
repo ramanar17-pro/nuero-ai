@@ -91,3 +91,14 @@ def test_sleep_waits_then_hides(qapp):
     orb._finish_hide()
     assert not orb.isVisible()
     assert orb.state == "idle"
+
+
+def test_orb_goes_back_to_its_place_every_time(qapp):
+    # Real (27 Oct): the orb appeared while a full-screen app ran at 1280x720 and stayed in the
+    # middle of the screen after it went back to 1920x1080.
+    orb = make()
+    orb.set_state("listening")
+    home = orb.pos()
+    orb.move(5, 5)
+    orb.set_state("doze")
+    assert orb.pos() == home

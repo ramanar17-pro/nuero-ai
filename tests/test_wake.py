@@ -201,3 +201,27 @@ def test_hey_long_before_nuero_does_not_count():
 
 def test_nuero_alone_still_does_not_wake():
     assert detect([b"aaaa"], FakeRecognizer(["neuro"]), lambda: False) is None
+
+
+def test_while_a_video_plays_a_hey_nuero_sentence_is_checked_before_gemini_hears_it():
+    checked = []
+    gate = WakeGate(ScriptedRecognizer(["hey neuro"] + [None] * 30), close_after_s=0.3,
+                    strict=lambda: True, confirm=lambda audio: checked.append(audio) or False)
+    out = feed_all(gate, [SPEAK, SPEAK] + [QUIET] * 5)
+    assert all(o is None for o in out)  # the video said it: Gemini hears nothing
+    assert len(checked) == 1
+
+
+def test_a_confirmed_sentence_reaches_gemini_in_one_piece():
+    gate = WakeGate(ScriptedRecognizer(["hey neuro"] + [None] * 30), close_after_s=0.3,
+                    strict=lambda: True, confirm=lambda audio: True)
+    out = feed_all(gate, [SPEAK, SPEAK] + [QUIET] * 5)
+    sent = [o for o in out if o is not None]
+    assert sent == [SPEAK * 2 + QUIET * 3]  # the whole sentence, once it was confirmed
+    assert gate.take_sentence() == sent[0]  # still voice-checked
+
+
+def test_without_other_sound_the_gate_opens_straight_away():
+    gate = WakeGate(ScriptedRecognizer(["hey neuro"] + [None] * 30), strict=lambda: False,
+                    confirm=lambda audio: False)
+    assert gate.feed(SPEAK) == SPEAK

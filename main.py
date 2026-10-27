@@ -201,16 +201,19 @@ def start_memory(settings, client, player, speaker, pipeline, bridge) -> None:
     threading.Thread(target=clock.run_forever, name="nuero-reminders", daemon=True).start()
 
 
-def make_wake_check(transcribe, is_owner=lambda audio: False):
+def make_wake_check(transcribe, is_owner=lambda audio: False, sound_playing=lambda: False):
     """Second opinion on a possible "Hey Nuero"; logs the first few words when it says no.
 
     The owner's own voice is enough: Whisper can't spell "Nuero" and wrote the owner's real
-    "Hey Nuero" as "and you know" (real log). Any other voice needs Whisper to hear "Hey".
+    "Hey Nuero" as "and you know" (real log). Any other voice needs Whisper to hear "Hey" - and so
+    does every voice while a video plays, because video voices scored like the owner's (real log).
     """
     from nuero.wake import confirms_hey_nuero
 
     def check(audio: bytes) -> bool:
-        if is_owner(audio):
+        if sound_playing():
+            logging.getLogger("nuero").info("Other sound is playing: Whisper must hear 'Hey'")
+        elif is_owner(audio):
             return True
         heard = transcribe(audio)
         if confirms_hey_nuero(heard):
@@ -230,7 +233,8 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None, 
     from nuero.ears import Ears
     from nuero.pipeline import Pipeline
     from nuero.voice import Speaker
-    from nuero.wake import WakeListener
+    from nuero.media import other_sound_playing
+    from nuero.wake import WakeListener, confirms_hey_nuero
 
     ears = Ears(settings.listen_start_timeout_s, settings.listen_max_s)
     speaker = Speaker(settings.voice)
@@ -239,10 +243,12 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None, 
     clips: dict = {}
     echo = echo_for(settings)  # one instance: it stays tuned to the room between conversations
     wake = WakeListener(VOSK_DIR)
+    hears_hey = lambda audio: confirms_hey_nuero(ears.transcribe_plain(audio))
     player = AudioPlayer(loudness=loudness)
     live_factory = make_live_factory(
         settings, client, player, bridge.state.emit, clips, echo, loudness,
-        gate_factory=wake.make_gate,  # mid-conversation, only "Hey Nuero" sentences reach Gemini
+        # mid-conversation, only "Hey Nuero" sentences reach Gemini; while a video plays, Whisper checks them
+        gate_factory=lambda: wake.make_gate(strict=other_sound_playing, confirm=hears_hey),
     )
     if live_factory:
         threading.Thread(target=prepare_clips, args=(settings, client, clips), daemon=True).start()
@@ -257,7 +263,7 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None, 
         capture_window=capture_foreground,
         live_factory=live_factory,
         # the always-on detector sometimes mistakes other talk for "Hey Nuero": Whisper double-checks
-        confirm_wake=make_wake_check(ears.transcribe_plain, lock.is_owner),
+        confirm_wake=make_wake_check(ears.transcribe_plain, lock.is_owner, other_sound_playing),
         ask_passkey=ask_passkey,  # an unknown voice types the passkey in the bar under the drop
         say_line=make_speaker(clips.get, player, speaker.say),  # in Nuero's own voice, if recorded
     )

@@ -250,3 +250,13 @@ def test_passkey_sentences_are_said_in_nuero_s_own_voice(monkeypatch, tmp_path):
     for line in (WRITE_PASSKEY, TRY_AGAIN, LOCKED_TYPED):
         assert clips[line] == b"pcm:" + line.encode()
     assert clips["intruder"] == b"pcm:Oops, this is not Ramanar."
+
+
+def test_while_a_video_plays_the_owner_s_voice_alone_does_not_wake_nuero():
+    # Real log 27 Oct 17:33: video voices scored 0.72 (like the owner), so Whisper must hear "Hey".
+    confirm = main.make_wake_check(lambda audio: "Qual e o primeiro", is_owner=lambda audio: True,
+                                   sound_playing=lambda: True)
+    assert confirm(b"audio") is False
+    confirm = main.make_wake_check(lambda audio: "Hey Nuero, pause it", is_owner=lambda audio: True,
+                                   sound_playing=lambda: True)
+    assert confirm(b"audio") is True

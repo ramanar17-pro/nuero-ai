@@ -65,6 +65,7 @@ class OrbWindow(QWidget):
         if state == "hide":  # a command finished: stay on screen
             state = "awake"
         self._hide_timer.stop()
+        self._place()  # the screen may have changed size since (real: a full-screen app at 1280x720)
         self.state = state
         fading_out = self._fade.state() == QAbstractAnimation.State.Running and self._fade.endValue() == 0.0
         if not self.isVisible() or fading_out:
