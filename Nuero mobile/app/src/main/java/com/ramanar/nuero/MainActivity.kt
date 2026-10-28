@@ -2,8 +2,10 @@ package com.ramanar.nuero
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.view.WindowManager
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -34,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,22 +52,21 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.ramanar.nuero.brain.Brain
-import com.ramanar.nuero.settings.Settings
+import com.ramanar.nuero.access.NueroAccess
+import com.ramanar.nuero.settings.Settings as NueroSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
-    private val state = MutableStateFlow<UiState>(UiState.Idle)
-    private val level = MutableStateFlow(0f)
-    private var session: Session? = null
-    private lateinit var settings: Settings
-    private lateinit var brain: Brain
+    private val state = Nuero.state
+    private val level = Nuero.level
+    private val talking get() = state.value !is UiState.Idle && state.value !is UiState.Problem
+    private lateinit var settings: NueroSettings
+    private val checks = MutableStateFlow(0)  // bumped when the owner comes back from a settings screen
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NueroLog.init(this)
-        settings = Settings(this)
-        brain = Brain(assets.open("brain.json").bufferedReader().readText())
+        settings = NueroSettings(this)
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -75,20 +77,52 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startTalking() {
-        if (session != null) return
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        session = Session(settings.apiKey, settings.ownerName, brain, onState = { s ->
-            state.value = s
-            if (s is UiState.Idle || s is UiState.Problem) runOnUiThread {
-                session = null
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }, onLevel = { level.value = it }).also { it.start() }
+        if (talking) return
+        state.value = UiState.Connecting
+        NueroService.start(this)
     }
 
-    override fun onDestroy() {
-        session?.stop()
-        super.onDestroy()
+    override fun onResume() {
+        super.onResume()
+        Nuero.screenVisible = true
+        checks.value++
+    }
+
+    override fun onPause() {
+        Nuero.screenVisible = false
+        super.onPause()
+    }
+
+    private fun openSetting(action: String, withPackage: Boolean) {
+        val intent = Intent(action)
+        if (withPackage) intent.data = Uri.parse("package:$packageName")
+        runCatching { startActivity(intent) }
+    }
+
+    /** The three phone settings Nuero's actions need, each switched on once by the owner. */
+    @Composable
+    private fun SettingsChecklist() {
+        checks.collectAsState().value  // re-read when the owner comes back
+        val rows = listOf(
+            Triple("Open apps from the background", Settings.canDrawOverlays(this)) {
+                openSetting(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true) },
+            Triple("Press Send, go home, lock screen", NueroAccess.isOn) {
+                openSetting(Settings.ACTION_ACCESSIBILITY_SETTINGS, false) },
+            Triple("Change brightness", Settings.System.canWrite(this)) {
+                openSetting(Settings.ACTION_MANAGE_WRITE_SETTINGS, true) },
+        )
+        if (rows.all { it.second }) return
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
+            Text("Allow Nuero to:", color = Color(0xFF9999BB), fontSize = 13.sp)
+            for ((label, done, open) in rows) {
+                Text(
+                    (if (done) "✓ " else "○ ") + label + (if (done) "" else "  (tap)"),
+                    color = if (done) Color(0xFF7FD69B) else Color.White,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(vertical = 6.dp).clickable(enabled = !done) { open() },
+                )
+            }
+        }
     }
 
     @Composable
@@ -98,9 +132,12 @@ class MainActivity : ComponentActivity() {
         val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startTalking() else state.value = UiState.Problem("Nuero needs the microphone to hear you.")
         }
+        // An action needs a permission (contacts, calls, SMS): show Android's "Allow" pop-up.
+        val askOther = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        LaunchedEffect(Unit) { Nuero.permissionRequests.collect { askOther.launch(it) } }
         val onTap = {
             when {
-                session != null -> session?.stop()
+                talking -> NueroService.stop(this)
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED -> startTalking()
                 else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
@@ -128,6 +165,7 @@ class MainActivity : ComponentActivity() {
             )
             Spacer(Modifier.height(8.dp))
             Text("Nuero $version", color = Color(0xFF666688), fontSize = 12.sp)
+            SettingsChecklist()
         }
     }
 

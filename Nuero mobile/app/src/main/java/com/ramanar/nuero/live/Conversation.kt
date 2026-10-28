@@ -1,6 +1,10 @@
 package com.ramanar.nuero.live
 
+import com.ramanar.nuero.actions.Draft
+import com.ramanar.nuero.actions.Matching
+import com.ramanar.nuero.actions.ToolResult
 import com.ramanar.nuero.live.LiveProtocol.Event
+import org.json.JSONObject
 
 /** "turn off" at the very end ends the conversation; "turn off the volume" is a normal command. */
 fun isTurnOffCommand(text: String): Boolean {
@@ -21,6 +25,11 @@ enum class State { LISTENING, THINKING, SPEAKING }
 
 enum class Outcome { TURN_OFF, IDLE }
 
+/** Runs a phone action and answers through [reply], possibly later and from another thread's hand-back. */
+typealias ToolRunner = (name: String, args: JSONObject, draft: Draft?, reply: (ToolResult) -> Unit) -> Unit
+
+const val NO_TAB = "Not opened: the owner asked a question, not for a website. Answer it out loud yourself."
+
 /**
  * The rules of one conversation, the same as the laptop's (nuero/live.py):
  * - Gemini hears silence from Nuero's first word until the answer is complete, so Nuero never
@@ -36,7 +45,11 @@ class Conversation(
     private val onEnd: (Outcome) -> Unit,
     private val log: (String) -> Unit = {},
     private val idleMs: Long = 60_000,
+    private val runTool: ToolRunner = { _, _, _, reply -> reply(ToolResult("Sorry, I can't do that on the phone yet.")) },
 ) {
+    private var draft: Draft? = null  // waiting for "yes"
+    private var heardSinceDraft = false
+    private val sent = mutableSetOf<String>()
     private var answering = false
     private var heard = StringBuilder()
     private var turnOffPending = false
@@ -66,7 +79,10 @@ class Conversation(
                 answering = true
                 player.play(event.pcm)
             }
-            is Event.Heard -> heard.append(event.text)
+            is Event.Heard -> {
+                heard.append(event.text)
+                if (draft != null) heardSinceDraft = true  // the owner answered the read-back
+            }
             is Event.Interrupted -> {
                 player.clear()
                 answering = false
@@ -80,17 +96,44 @@ class Conversation(
             }
             is Event.ToolCall -> {
                 onState(State.THINKING)
-                val result = when (event.name) {
-                    "turn_off" -> {
-                        turnOffPending = true
-                        "Turning off."
-                    }
-                    else -> "Sorry, I can't do that on the phone yet."
-                }
                 log("Live action: ${event.name}")
-                send(LiveProtocol.toolResponse(event.id, event.name, result))
+                val answer = { text: String -> if (!ended) send(LiveProtocol.toolResponse(event.id, event.name, text)) }
+                when {
+                    event.name == "turn_off" -> {
+                        turnOffPending = true
+                        answer("Turning off.")
+                    }
+                    event.name == "open_website" && !Matching.askedToBrowse(heard.toString()) -> answer(NO_TAB)
+                    event.name == "send_prepared" -> sendPrepared(event, answer)
+                    else -> runTool(event.name, event.args, null) { result ->
+                        if (result.draft != null) {
+                            draft = result.draft
+                            heardSinceDraft = false
+                        }
+                        answer(result.text)
+                    }
+                }
             }
             else -> Unit
+        }
+    }
+
+    /** Only after the owner answered the read-back, and never the same thing twice (laptop email rule). */
+    private fun sendPrepared(event: Event.ToolCall, answer: (String) -> Unit) {
+        val ready = draft
+        when {
+            ready == null -> answer("There's nothing prepared. Prepare it first.")
+            !heardSinceDraft -> answer("Not sent: the owner hasn't answered yet. Ask 'Shall I send it?' and wait.")
+            ready.key in sent -> {
+                draft = null
+                answer("This exact one was already done. Don't do it again.")
+            }
+            else -> {
+                draft = null
+                sent += ready.key
+                log("Live action: send_prepared ${ready.kind} to ${ready.who}")
+                runTool(event.name, event.args, ready) { answer(it.text) }
+            }
         }
     }
 

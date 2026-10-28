@@ -1,5 +1,8 @@
 package com.ramanar.nuero
 
+import com.ramanar.nuero.actions.AndroidPhone
+import com.ramanar.nuero.actions.ToolResult
+import com.ramanar.nuero.actions.Tools
 import com.ramanar.nuero.audio.Mic
 import com.ramanar.nuero.audio.Speaker
 import com.ramanar.nuero.brain.Brain
@@ -34,11 +37,15 @@ class Session(
     private val apiKey: String,
     private val ownerName: String,
     private val brain: Brain,
+    private val phone: (OkHttpClient) -> AndroidPhone,
     private val onState: (UiState) -> Unit,
     private val onLevel: (Float) -> Unit,
 ) {
     private val work = Executors.newSingleThreadScheduledExecutor { Thread(it, "nuero-session") }
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    // Actions can take seconds (a web lookup, waiting for WhatsApp); they run here so the mic keeps flowing.
+    private val actions = Executors.newSingleThreadExecutor { Thread(it, "nuero-actions") }
+    private val doer = phone(http.newBuilder().readTimeout(10, TimeUnit.SECONDS).build())
     private var socket: WebSocket? = null
     private var mic: Mic? = null
     private var speaker: Speaker? = null
@@ -56,6 +63,17 @@ class Session(
             onState = { onState(it.toUi()) },
             onEnd = { outcome -> post { finish(outcome.name.lowercase(), null) } },
             log = NueroLog::info,
+            runTool = { name, args, draft, reply ->
+                actions.execute {
+                    val result = try {
+                        doer.run(name, args, draft)
+                    } catch (e: Exception) {
+                        NueroLog.info("Action $name failed: ${e.javaClass.simpleName}")
+                        ToolResult("Sorry, something went wrong while trying to ${name.replace('_', ' ')}.")
+                    }
+                    post { reply(result) }
+                }
+            },
         )
         val request = Request.Builder().url(LiveProtocol.url(apiKey)).build()
         socket = http.newWebSocket(request, Listener())
@@ -76,9 +94,8 @@ class Session(
 
     private inner class Listener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            val prompt = brain.phonePrompt(ownerName, LocalDateTime.now())
-            val tools = listOf(LiveProtocol.Tool("turn_off", "Stop listening and end the conversation until the owner taps Nuero again."))
-            webSocket.send(LiveProtocol.setup(prompt, tools))
+            val prompt = brain.phonePrompt(ownerName, LocalDateTime.now()) + " " + Tools.PHONE_RULES
+            webSocket.send(LiveProtocol.setup(prompt, Tools.phone))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = handle(text)
@@ -127,6 +144,7 @@ class Session(
         onLevel(0f)
         onState(problem?.let { UiState.Problem(it) } ?: UiState.Idle)
         work.shutdown()
+        actions.shutdownNow()
         http.dispatcher.executorService.shutdown()
     }
 

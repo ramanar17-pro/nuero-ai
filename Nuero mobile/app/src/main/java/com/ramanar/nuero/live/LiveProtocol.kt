@@ -17,11 +17,29 @@ object LiveProtocol {
 
     fun url(apiKey: String) = "$URL?key=$apiKey"
 
-    data class Tool(val name: String, val description: String)
+    /** An action Gemini may call. [params]: name to (type, description); types are STRING, INTEGER, BOOLEAN. */
+    data class Tool(
+        val name: String,
+        val description: String,
+        val params: Map<String, Pair<String, String>> = emptyMap(),
+        val required: List<String> = emptyList(),
+    )
 
     fun setup(prompt: String, tools: List<Tool>, model: String = MODEL, voice: String = VOICE): String {
         val declarations = JSONArray()
-        tools.forEach { declarations.put(JSONObject().put("name", it.name).put("description", it.description)) }
+        for (tool in tools) {
+            val declaration = JSONObject().put("name", tool.name).put("description", tool.description)
+            if (tool.params.isNotEmpty()) {
+                val properties = JSONObject()
+                tool.params.forEach { (name, spec) ->
+                    properties.put(name, JSONObject().put("type", spec.first).put("description", spec.second))
+                }
+                val parameters = JSONObject().put("type", "OBJECT").put("properties", properties)
+                if (tool.required.isNotEmpty()) parameters.put("required", JSONArray(tool.required))
+                declaration.put("parameters", parameters)
+            }
+            declarations.put(declaration)
+        }
         val setup = JSONObject()
             .put("model", "models/$model")
             .put("generationConfig", JSONObject()

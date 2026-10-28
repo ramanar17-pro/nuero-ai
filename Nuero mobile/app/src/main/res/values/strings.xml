@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Nuero</string>
+    <string name="access_description">Lets Nuero press Send in WhatsApp or Gmail right after you say yes, go to the home screen and lock the screen when you ask. Nuero does not read or keep anything else.</string>
 </resources>

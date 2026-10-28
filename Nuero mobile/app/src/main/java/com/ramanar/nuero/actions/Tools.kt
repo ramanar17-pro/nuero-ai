@@ -1,0 +1,60 @@
+package com.ramanar.nuero.actions
+
+import com.ramanar.nuero.live.LiveProtocol.Tool
+import org.json.JSONObject
+
+/** Something prepared to send or call, waiting for the owner's "yes". */
+data class Draft(
+    val kind: String,  // "call", "sms", "whatsapp" or "email"
+    val who: String,  // the contact's name as saved
+    val to: String,  // number or email address
+    val subject: String = "",
+    val body: String = "",
+) {
+    val key get() = listOf(kind, to, subject, body).joinToString("|")
+}
+
+data class ToolResult(val text: String, val draft: Draft? = null)
+
+/** The actions Gemini may use on the phone. Sending is two steps, so the code (not just the prompt) makes sure of "yes" first. */
+object Tools {
+    private fun str(description: String) = "STRING" to description
+    private fun int(description: String) = "INTEGER" to description
+
+    val phone: List<Tool> = listOf(
+        Tool("turn_off", "Stop listening and end the conversation until the owner taps Nuero again."),
+        Tool("open_app", "Open an app on the phone by name.", mapOf("name" to str("The app's name, e.g. 'WhatsApp', 'Instagram', 'Camera'.")), listOf("name")),
+        Tool("go_home", "Go to the home screen (use for 'close the app')."),
+        Tool("lock_screen", "Lock the phone's screen (use for 'shut down' or 'lock the phone')."),
+        Tool("play_youtube", "Find a song or video on YouTube and play it.", mapOf("query" to str("Song or video to play.")), listOf("query")),
+        Tool("open_website", "Open a website in the browser. Only when the owner asks to open a site.",
+            mapOf("url" to str("Full URL starting with https://")), listOf("url")),
+        Tool("get_weather", "Get the weather now and for 7 days silently, to answer out loud.",
+            mapOf("place" to str("City or town; empty for the owner's home city."))),
+        Tool("set_volume", "Change the media volume. Give level or change.",
+            mapOf("level" to int("0 to 100."), "change" to str("up, down, mute or unmute"))),
+        Tool("set_brightness", "Change the screen brightness. Give level or change.",
+            mapOf("level" to int("0 to 100."), "change" to str("up or down"))),
+        Tool("torch", "Turn the torch (flashlight) on or off.", mapOf("on" to ("BOOLEAN" to "true to turn on, false to turn off.")), listOf("on")),
+        Tool("set_alarm", "Set an alarm in the clock app.",
+            mapOf("hour" to int("0 to 23."), "minute" to int("0 to 59."), "label" to str("What it's for, may be empty.")), listOf("hour", "minute")),
+        Tool("set_timer", "Start a timer in the clock app.", mapOf("seconds" to int("Total length in seconds.")), listOf("seconds")),
+        Tool("prepare_call", "Prepare a phone call to a contact. Nothing happens yet: say who and the number, ask 'Shall I call?'.",
+            mapOf("contact" to str("Contact name as the owner said it, e.g. 'Amma'.")), listOf("contact")),
+        Tool("prepare_message", "Prepare a WhatsApp or SMS message. Nothing is sent yet: read it back and ask 'Shall I send it?'.",
+            mapOf("app" to str("whatsapp or sms"), "contact" to str("Contact name as the owner said it."),
+                "message" to str("The message, in the language the owner asked for.")), listOf("app", "contact", "message")),
+        Tool("prepare_email", "Prepare an email with Gmail. Nothing is sent yet: read it back and ask 'Shall I send it?'.",
+            mapOf("to" to str("Contact name or email address."), "subject" to str("May be empty."), "body" to str("The message.")),
+            listOf("to", "body")),
+        Tool("send_prepared", "Do the prepared call, message or email. Only after the owner said yes to the read-back."),
+    )
+
+    /** Extra instructions for the phone, after the shared brain. */
+    const val PHONE_RULES = "To call, message or email someone: call prepare_call, prepare_message or prepare_email, " +
+        "read back who (and the message), ask 'Shall I send it?' or 'Shall I call?', and wait for the answer. " +
+        "Call send_prepared only after they say yes, and only once. If several contacts match, ask which one. " +
+        "Never send messages to more than one person at a time."
+
+    fun args(json: JSONObject, name: String) = json.optString(name, "").trim()
+}
