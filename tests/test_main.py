@@ -211,26 +211,21 @@ def test_nuero_folder_lives_in_documents(tmp_path, monkeypatch):
 
 
 def test_wake_check_logs_what_whisper_heard_when_it_says_no(caplog):
-    confirm = main.make_wake_check(lambda audio: "Hello Nwiro, open notepad and type a very long letter")
+    confirm = main.make_wake_check(lambda audio: "Hello Nwiro, open notepad and type a very long letter",
+                                   sound_playing=lambda: True)
     with caplog.at_level("INFO", logger="nuero"):
         assert confirm(b"audio") is False
     assert "Whisper heard: 'Hello Nwiro, open notepad'" in caplog.text  # only the start, never a whole sentence
-    assert main.make_wake_check(lambda audio: "Hey Nuero.")(b"audio") is True
+    assert main.make_wake_check(lambda audio: "Hey Nuero.", sound_playing=lambda: True)(b"audio") is True
 
 
-def test_owners_voice_wakes_nuero_even_when_whisper_mishears_the_name():
-    # Real log 10:30-10:32: the owner said "Hey Nuero" 5 times; Whisper wrote "and you know" each time.
+def test_when_nothing_else_plays_hey_nuero_always_wakes_nuero():
+    # Real log 28 Oct 13:06-13:10: the owner's "Hey Nuero" scored 0.53-0.60 (under 0.62) and Whisper
+    # wrote "And you don't", "noodle", "Just in order to": 19 of 66 calls were ignored.
     heard = []
-    confirm = main.make_wake_check(lambda audio: heard.append(audio) or "and you know", is_owner=lambda audio: True)
+    confirm = main.make_wake_check(lambda audio: heard.append(audio) or "noodle")
     assert confirm(b"audio") is True
-    assert heard == []  # Whisper isn't even needed
-
-
-def test_unknown_voice_still_needs_whisper_to_hear_hey():
-    confirm = main.make_wake_check(lambda audio: "and you know", is_owner=lambda audio: False)
-    assert confirm(b"audio") is False
-    confirm = main.make_wake_check(lambda audio: "Hey Nuero.", is_owner=lambda audio: False)
-    assert confirm(b"audio") is True  # a stranger can wake it, and is then asked for the passkey
+    assert heard == []  # Whisper isn't asked; the voice/passkey check comes after the orb appears
 
 
 def test_passkey_sentences_are_said_in_nuero_s_own_voice(monkeypatch, tmp_path):
@@ -254,9 +249,7 @@ def test_passkey_sentences_are_said_in_nuero_s_own_voice(monkeypatch, tmp_path):
 
 def test_while_a_video_plays_the_owner_s_voice_alone_does_not_wake_nuero():
     # Real log 27 Oct 17:33: video voices scored 0.72 (like the owner), so Whisper must hear "Hey".
-    confirm = main.make_wake_check(lambda audio: "Qual e o primeiro", is_owner=lambda audio: True,
-                                   sound_playing=lambda: True)
+    confirm = main.make_wake_check(lambda audio: "Qual e o primeiro", sound_playing=lambda: True)
     assert confirm(b"audio") is False
-    confirm = main.make_wake_check(lambda audio: "Hey Nuero, pause it", is_owner=lambda audio: True,
-                                   sound_playing=lambda: True)
+    confirm = main.make_wake_check(lambda audio: "Hey Nuero, pause it", sound_playing=lambda: True)
     assert confirm(b"audio") is True

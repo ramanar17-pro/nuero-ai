@@ -201,20 +201,20 @@ def start_memory(settings, client, player, speaker, pipeline, bridge) -> None:
     threading.Thread(target=clock.run_forever, name="nuero-reminders", daemon=True).start()
 
 
-def make_wake_check(transcribe, is_owner=lambda audio: False, sound_playing=lambda: False):
+def make_wake_check(transcribe, sound_playing=lambda: False):
     """Second opinion on a possible "Hey Nuero"; logs the first few words when it says no.
 
-    The owner's own voice is enough: Whisper can't spell "Nuero" and wrote the owner's real
-    "Hey Nuero" as "and you know" (real log). Any other voice needs Whisper to hear "Hey" - and so
-    does every voice while a video plays, because video voices scored like the owner's (real log).
+    With nothing else playing, the detector's "Hey Nuero" is trusted: the owner's short wake clip
+    scored 0.53-0.60 (under the threshold) and Whisper wrote it as "noodle" (real log, 28 Oct), so
+    Nuero ignored its owner. Who is speaking is checked after the orb appears (voice, then passkey).
+    While a video plays, Whisper must hear "Hey": video voices scored like the owner's (real log).
     """
     from nuero.wake import confirms_hey_nuero
 
     def check(audio: bytes) -> bool:
-        if sound_playing():
-            logging.getLogger("nuero").info("Other sound is playing: Whisper must hear 'Hey'")
-        elif is_owner(audio):
+        if not sound_playing():
             return True
+        logging.getLogger("nuero").info("Other sound is playing: Whisper must hear 'Hey'")
         heard = transcribe(audio)
         if confirms_hey_nuero(heard):
             return True
@@ -262,8 +262,8 @@ def build_pipeline(settings, api_key: str, lock, bridge: Bridge, loudness=None, 
         notify=bridge.notice.emit,
         capture_window=capture_foreground,
         live_factory=live_factory,
-        # the always-on detector sometimes mistakes other talk for "Hey Nuero": Whisper double-checks
-        confirm_wake=make_wake_check(ears.transcribe_plain, lock.is_owner, other_sound_playing),
+        # while a video plays, its "hey neuro" could wake Nuero: then Whisper double-checks
+        confirm_wake=make_wake_check(ears.transcribe_plain, other_sound_playing),
         ask_passkey=ask_passkey,  # an unknown voice types the passkey in the bar under the drop
         say_line=make_speaker(clips.get, player, speaker.say),  # in Nuero's own voice, if recorded
     )
