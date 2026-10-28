@@ -2,6 +2,7 @@ name: Nuero Android
 
 on:
   push:
+    branches: [master]  # one build per push (build/nuero is pushed too)
     paths:
       - "Nuero mobile/**"
       - "shared/**"

@@ -1,0 +1,138 @@
+package com.ramanar.nuero
+
+import com.ramanar.nuero.audio.Mic
+import com.ramanar.nuero.audio.Speaker
+import com.ramanar.nuero.brain.Brain
+import com.ramanar.nuero.live.Conversation
+import com.ramanar.nuero.live.LiveProtocol
+import com.ramanar.nuero.live.Outcome
+import com.ramanar.nuero.live.State
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import java.time.LocalDateTime
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+sealed class UiState {
+    object Idle : UiState()
+    object Connecting : UiState()
+    object Listening : UiState()
+    object Thinking : UiState()
+    object Speaking : UiState()
+    data class Problem(val message: String) : UiState()
+}
+
+/**
+ * One conversation: mic -> Gemini Live -> speaker. Everything that changes the conversation runs on
+ * one thread ([work]), so the mic, the network and the timer never step on each other.
+ */
+class Session(
+    private val apiKey: String,
+    private val ownerName: String,
+    private val brain: Brain,
+    private val onState: (UiState) -> Unit,
+    private val onLevel: (Float) -> Unit,
+) {
+    private val work = Executors.newSingleThreadScheduledExecutor { Thread(it, "nuero-session") }
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private var socket: WebSocket? = null
+    private var mic: Mic? = null
+    private var speaker: Speaker? = null
+    private var talk: Conversation? = null
+    @Volatile private var finished = false
+
+    fun start() {
+        onState(UiState.Connecting)
+        val out = Speaker(onLevel)
+        speaker = out
+        talk = Conversation(
+            send = { socket?.send(it) },
+            player = out,
+            clock = System::currentTimeMillis,
+            onState = { onState(it.toUi()) },
+            onEnd = { outcome -> post { finish(outcome.name.lowercase(), null) } },
+            log = NueroLog::info,
+        )
+        val request = Request.Builder().url(LiveProtocol.url(apiKey)).build()
+        socket = http.newWebSocket(request, Listener())
+        work.scheduleWithFixedDelay({ talk?.tick() }, 1, 1, TimeUnit.SECONDS)
+        NueroLog.info("Conversation started")
+    }
+
+    /** The owner tapped the drop again. */
+    fun stop() = post { finish("stopped", null) }
+
+    /** Runs on the session thread; anything arriving after the end is dropped instead of crashing. */
+    private fun post(block: () -> Unit) {
+        try {
+            work.execute(block)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
+    private inner class Listener : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            val prompt = brain.phonePrompt(ownerName, LocalDateTime.now())
+            val tools = listOf(LiveProtocol.Tool("turn_off", "Stop listening and end the conversation until the owner taps Nuero again."))
+            webSocket.send(LiveProtocol.setup(prompt, tools))
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) = handle(text)
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = handle(bytes.utf8())
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            NueroLog.info("Gemini closed the connection: $code")
+            val problem = when {
+                reason.contains("API key", ignoreCase = true) || code == 1008 -> "Gemini didn't accept the key. Check it in setup."
+                code == 1011 || code == 1013 -> "Gemini is busy right now. Try again in a minute."
+                else -> null
+            }
+            post { finish("closed", problem) }
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            NueroLog.info("Connection failed: ${t.javaClass.simpleName}")
+            post { finish("failed", "I can't reach Gemini. Check the internet and try again.") }
+        }
+    }
+
+    private fun handle(message: String) {
+        val events = runCatching { LiveProtocol.parse(message) }.getOrElse { return }
+        post {
+            for (event in events) {
+                if (event is LiveProtocol.Event.SetupComplete) startMic() else talk?.onEvent(event)
+            }
+        }
+    }
+
+    private fun startMic() {
+        if (finished || mic != null) return
+        mic = Mic(onChunk = { pcm -> post { talk?.onMic(pcm) } }, onLevel = onLevel).also { it.start() }
+        onState(UiState.Listening)
+    }
+
+    private fun finish(how: String, problem: String?) {
+        if (finished) return
+        finished = true
+        mic?.stop()
+        if (how == Outcome.TURN_OFF.name.lowercase()) speaker?.waitDone(10_000)  // let "Bye, sir" finish
+        socket?.close(1000, "done")
+        speaker?.release()
+        NueroLog.info("Conversation ended: $how")
+        onLevel(0f)
+        onState(problem?.let { UiState.Problem(it) } ?: UiState.Idle)
+        work.shutdown()
+        http.dispatcher.executorService.shutdown()
+    }
+
+    private fun State.toUi() = when (this) {
+        State.LISTENING -> UiState.Listening
+        State.THINKING -> UiState.Thinking
+        State.SPEAKING -> UiState.Speaking
+    }
+}

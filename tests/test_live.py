@@ -631,3 +631,16 @@ def test_suspicious_voice_without_the_passkey_turns_nuero_off():
     assert r.ran == []
     assert player.played == []  # no answer to them
     assert r.outcome == "intruder" and not r.verified
+
+
+def test_personality_comes_from_the_shared_brain_file():
+    # The phone app reads the same file, so the laptop and the phone stay the same Nuero.
+    import json
+    from pathlib import Path
+
+    from nuero.live import LIVE_PROMPT
+
+    brain = json.loads((Path(__file__).parents[1] / "shared" / "brain.json").read_text(encoding="utf-8"))
+    assert LIVE_PROMPT.startswith(brain["identity"].format(device="Windows laptop"))
+    for key in ("tools", "answer_out_loud", "turn_off"):
+        assert brain[key] in LIVE_PROMPT

@@ -5,10 +5,12 @@ which is how real assistants feel fast. Nuero's actions are offered to it as too
 """
 import asyncio
 import contextlib
+import json
 import logging
 import re
 import time
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 from google.genai import types
@@ -26,19 +28,20 @@ ENDED = "ended"
 LOCKED = "locked"
 INTRUDER = "intruder"  # a different voice spoke mid-conversation: "Oops, this is not ..." and turn off
 
+# Personality and rules shared with the phone app (shared/brain.json); the rest is laptop-only.
+BRAIN = json.loads((Path(__file__).resolve().parents[1] / "shared" / "brain.json").read_text(encoding="utf-8"))
 LIVE_PROMPT = (
-    "You are Nuero, the owner's personal voice assistant on their Windows laptop. "
-    "The owner wakes you by saying 'Hey Nuero'; that phrase is not a request. "
-    "Call a tool whenever a request matches one. For open_app, use the app's full official name. "
+    BRAIN["identity"].format(device="Windows laptop") + " "
+    + BRAIN["tools"] + " For open_app, use the app's full official name. "
     "Reply in one or two short spoken sentences, in English. "
-    "Answer questions yourself, out loud. Never open a browser tab to answer a question: only use "
+    + BRAIN["answer_out_loud"] + " Never open a browser tab to answer a question: only use "
     "google_search or open_website when the owner explicitly asks to search or open a site. "
     "For weather, call get_weather and say the answer. "
     "Before calling shutdown_now, ask the owner to confirm and only call it after they say yes. "
     "To send an email (never use write_text for it): collect who, the subject (may be empty) and the "
     "message, call prepare_email, read it back and ask 'Shall I send it?', then wait for the answer. "
     "Call send_prepared_email only after they say yes, and only once. "
-    "When the owner says 'turn off' on its own, call turn_off."
+    + BRAIN["turn_off"]
 )
 
 _EXTRA_TOOLS = [
@@ -189,8 +192,7 @@ class LiveConversation:
             "'what do you remember' calls recall_memory."
         )
         if self._owner_name:
-            prompt += (f" Address the owner as 'sir' most of the time, and sometimes as "
-                       f"'Mr {self._owner_name}'. Mix them naturally.")
+            prompt += " " + BRAIN["address"].format(name=self._owner_name)
         if self._verify is not None:
             prompt += PASSKEY_RULES
         if not self.verified:

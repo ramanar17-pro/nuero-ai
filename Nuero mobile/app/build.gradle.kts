@@ -46,6 +46,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+
+    // shared/brain.json: Nuero's personality, the same file the laptop reads.
+    sourceSets["main"].assets.srcDir("../../shared")
 }
 
 dependencies {
@@ -56,6 +59,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")  // the real org.json for JVM tests (Android's is a stub there)
 }

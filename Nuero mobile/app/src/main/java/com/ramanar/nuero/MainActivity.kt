@@ -1,49 +1,195 @@
 package com.ramanar.nuero
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.ramanar.nuero.brain.Brain
+import com.ramanar.nuero.settings.Settings
+import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Step 0: proves the app installs and updates. The talking drop comes in Step 1. */
 class MainActivity : ComponentActivity() {
+    private val state = MutableStateFlow<UiState>(UiState.Idle)
+    private val level = MutableStateFlow(0f)
+    private var session: Session? = null
+    private lateinit var settings: Settings
+    private lateinit var brain: Brain
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NueroLog.init(this)
+        settings = Settings(this)
+        brain = Brain(assets.open("brain.json").bufferedReader().readText())
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         setContent {
-            Column(
-                modifier = Modifier.fillMaxSize().background(Color.Black),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Canvas(modifier = Modifier.size(140.dp)) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFF8AE6FF), Color(0xFF7B5CFF), Color(0xFFFF4FA3), Color(0xFF101030)),
-                            center = Offset(size.width * 0.4f, size.height * 0.35f),
-                            radius = size.minDimension * 0.7f,
-                        ),
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
-                Text("Nuero", color = Color.White, fontSize = 32.sp)
-                Text("version $version", color = Color(0xFF8888AA), fontSize = 14.sp)
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                var setUp by remember { mutableStateOf(settings.isSetUp) }
+                if (setUp) TalkScreen(version) else SetupScreen { setUp = true }
             }
+        }
+    }
+
+    private fun startTalking() {
+        if (session != null) return
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        session = Session(settings.apiKey, settings.ownerName, brain, onState = { s ->
+            state.value = s
+            if (s is UiState.Idle || s is UiState.Problem) runOnUiThread {
+                session = null
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }, onLevel = { level.value = it }).also { it.start() }
+    }
+
+    override fun onDestroy() {
+        session?.stop()
+        super.onDestroy()
+    }
+
+    @Composable
+    private fun TalkScreen(version: String?) {
+        val current by state.collectAsState()
+        val loudness by level.collectAsState()
+        val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startTalking() else state.value = UiState.Problem("Nuero needs the microphone to hear you.")
+        }
+        val onTap = {
+            when {
+                session != null -> session?.stop()
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED -> startTalking()
+                else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            Unit
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Drop(current, loudness, onTap)
+            Spacer(Modifier.height(32.dp))
+            Text(
+                when (val s = current) {
+                    UiState.Idle -> "Tap the drop to talk"
+                    UiState.Connecting -> "Connecting..."
+                    UiState.Listening -> "Listening"
+                    UiState.Thinking -> "Thinking..."
+                    UiState.Speaking -> "Speaking"
+                    is UiState.Problem -> s.message
+                },
+                color = if (current is UiState.Problem) Color(0xFFFF8A80) else Color.White,
+                fontSize = 18.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("Nuero $version", color = Color(0xFF666688), fontSize = 12.sp)
+        }
+    }
+
+    @Composable
+    private fun Drop(current: UiState, loudness: Float, onTap: () -> Unit) {
+        val active = current !is UiState.Idle && current !is UiState.Problem
+        val breathe by rememberInfiniteTransition(label = "breathe").animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "b")
+        val swell by animateFloatAsState(if (active) loudness else 0f, tween(120), label = "swell")
+        val scale = 0.82f + 0.06f * breathe + (if (active) 0.25f * swell else 0f)
+        Canvas(
+            modifier = Modifier.size(220.dp).clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap),
+        ) {
+            val r = size.minDimension / 2 * scale
+            val colors = if (active) listOf(Color(0xFF8AE6FF), Color(0xFF7B5CFF), Color(0xFFFF4FA3), Color(0xFF101030))
+            else listOf(Color(0xFF6A8CA8), Color(0xFF4A3F8A), Color(0xFF5A2E4A), Color(0xFF0C0C1C))
+            drawCircle(
+                brush = Brush.radialGradient(colors, center = Offset(center.x - r * 0.3f, center.y - r * 0.35f), radius = r * 1.4f),
+                radius = r,
+            )
+        }
+    }
+
+    @Composable
+    private fun SetupScreen(onDone: () -> Unit) {
+        var key by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf(settings.ownerName) }
+        var city by remember { mutableStateOf(settings.homeCity) }
+        Column(
+            modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("Set up Nuero", color = Color.White, fontSize = 26.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("Your Gemini key is kept encrypted on this phone only.", color = Color(0xFF9999BB), fontSize = 14.sp)
+            Spacer(Modifier.height(20.dp))
+            OutlinedTextField(
+                value = key, onValueChange = { key = it }, label = { Text("Gemini API key") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Your name") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("Home city") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = {
+                    settings.apiKey = key
+                    settings.ownerName = name.ifBlank { "Ramanar" }
+                    settings.homeCity = city.ifBlank { "Trichy" }
+                    NueroLog.info("Setup saved")
+                    onDone()
+                },
+                enabled = key.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save") }
         }
     }
 }
