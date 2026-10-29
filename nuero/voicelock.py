@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -19,7 +20,6 @@ LOCK_SECONDS = 300
 # Mid-conversation, voices are compared with the voice verified at the start of the conversation
 # (same mic, same room): real test 0.89 same voice vs 0.50 another voice, far clearer than the
 # setup voiceprint (0.44 vs 0.59).
-SESSION_MATCH = 0.70
 SESSION_LEARN_RATE = 0.3  # each accepted utterance nudges the reference toward the speaker
 _DIGIT_WORDS = {
     "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
@@ -134,19 +134,45 @@ def check_passkey(spoken: str, path: Path, unprotect=_dpapi_unprotect, protect=N
     return passkey_closeness(spoken, path, unprotect=unprotect) >= PASSKEY_CLOSE_ENOUGH
 
 
-def build_voiceprint(clips, embed) -> np.ndarray:
+def combine(parts) -> np.ndarray:
+    """Several models' voice vectors as one: the dot product of two combined vectors is the
+    average of each model's own score."""
+    units = [np.asarray(p, dtype=float) / np.linalg.norm(p) for p in parts]
+    return np.concatenate(units) / np.sqrt(len(units))
+
+
+def build_voiceprint(clips, embed, parts: int = 1) -> np.ndarray:
+    """The average voice; with combined models each model's share is averaged and kept balanced."""
     mean = np.array([embed(clip) for clip in clips]).mean(axis=0)
-    return mean / np.linalg.norm(mean)
+    return combine(np.split(mean, parts))
 
 
-def resemblyzer_embedder(sample_rate: int = 16000):
-    from resemblyzer import VoiceEncoder, preprocess_wav
+# 29 Oct real test (owner's 20 recordings vs 233 clips of 17 other voices): the old Resemblyzer
+# model overlapped (gap -0.07); these two together kept every other voice below the owner (+0.10).
+SPEAKER_MODELS = ("nemo_en_titanet_small.onnx", "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx")
+SPEAKER_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
 
-    encoder = VoiceEncoder("cpu", verbose=False)
+
+def speaker_embedder(model_dir: Path, sample_rate: int = 16000):
+    import sherpa_onnx
+
+    extractors = [
+        sherpa_onnx.SpeakerEmbeddingExtractor(
+            sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(Path(model_dir) / name), num_threads=2))
+        for name in SPEAKER_MODELS
+    ]
+    lock = threading.Lock()  # the wake check and the conversation can ask at the same time
 
     def embed(audio: bytes) -> np.ndarray:
         wav = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768.0
-        return encoder.embed_utterance(preprocess_wav(wav, source_sr=sample_rate))
+        vectors = []
+        with lock:
+            for extractor in extractors:
+                stream = extractor.create_stream()
+                stream.accept_waveform(sample_rate, wav)
+                stream.input_finished()
+                vectors.append(extractor.compute(stream))
+        return combine(vectors)
 
     return embed
 
@@ -186,7 +212,7 @@ class VoiceLock:
             log.warning("Voice check failed", exc_info=True)
             return True  # not enough voice to judge: don't throw the owner out
         score = float(np.dot(emb, self._session_ref))
-        if score < SESSION_MATCH:
+        if score < self._threshold:
             # The start clip is short ("Hey Nuero"), so the owner's own sentences can score low against
             # it (real: 0.40, 0.65); matching the set-up voiceprint is enough.
             owner_score = self._owner_score(emb)

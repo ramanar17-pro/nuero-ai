@@ -65,3 +65,18 @@ def test_wrong_current_passkey_changes_nothing(monkeypatch, tmp_path):
     with pytest.raises(SystemExit):
         install.choose_passkey()
     assert check_passkey("Old#Key1", path)
+
+
+def test_voice_models_are_downloaded_once(tmp_path):
+    from nuero.voicelock import SPEAKER_MODELS
+
+    fetched = []
+
+    def fetch(url, path):
+        fetched.append(url)
+        open(path, "wb").close()
+
+    install.download_speaker_models(tmp_path, fetch=fetch)
+    install.download_speaker_models(tmp_path, fetch=fetch)
+    assert len(fetched) == len(SPEAKER_MODELS)
+    assert all(url.startswith("https://github.com/k2-fsa/sherpa-onnx/") for url in fetched)

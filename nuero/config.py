@@ -14,7 +14,7 @@ class Settings:
     gemini_model: str = "gemini-3.5-flash"
     orb_size: int = 220  # the water-drop window (the drop itself is about half of it)
     orb_margin: int = 8  # gap above the taskbar
-    voice_match_threshold: float = 0.62
+    voice_match_threshold: float = 0.42  # TitaNet + ERes2Net combined (29 Oct real test, see voicelock)
     listen_start_timeout_s: float = 5
     listen_max_s: float = 15
     live_model: str = "gemini-3.1-flash-live-preview"  # "" = classic path only

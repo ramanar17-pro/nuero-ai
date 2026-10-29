@@ -133,7 +133,7 @@ class Pipeline:
         outcome = conversation.run(
             wake_audio, verify=None if typed else self._lock.try_passkey, start_verified=owner,
             speaker_check=self._lock.same_speaker, adopt_voice=self._lock.start_session,
-            typed_check=self._typed_passkey_ok if typed else None,
+            typed_check=None,  # owner's rule: mid-conversation another voice gets "Oops" and turn off
         )
         log.info("Live conversation ended: %s", outcome)
         if outcome == "unavailable":

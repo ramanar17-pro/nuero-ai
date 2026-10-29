@@ -36,7 +36,7 @@ def test_settings_file_overrides_and_ignores_unknown(tmp_path):
     assert settings.live_model == "gemini-3.1-flash-live-preview"
     assert settings.conversation_idle_s == 60
     # Owner's real scores on the laptop mic: 0.53-0.85 (typically ~0.68); other voices: 0.41-0.61.
-    assert settings.voice_match_threshold == 0.62
+    assert settings.voice_match_threshold == 0.42  # TitaNet + ERes2Net combined (29 Oct real test)
 
 
 def test_api_key_round_trip(tmp_path):

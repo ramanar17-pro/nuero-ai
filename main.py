@@ -21,6 +21,7 @@ LOGO = ROOT / "assets" / "nuero_logo.png"
 VOSK_DIR = ROOT / "assets" / "models" / "vosk-small"
 LOCK_FILE = ROOT / "nuero.lock"
 VOICE_CACHE = ROOT / "assets" / "voice_cache"
+SPEAKER_DIR = ROOT / "assets" / "models" / "speaker"
 SETUP_NEEDED = "Nuero isn't set up yet — run install.py"
 
 
@@ -288,7 +289,7 @@ def main() -> int:
     from nuero.audio_io import Loudness
     from nuero.orb.window import OrbWindow
     from nuero.tray import Tray
-    from nuero.voicelock import VoiceLock, resemblyzer_embedder
+    from nuero.voicelock import VoiceLock, speaker_embedder
 
     loudness = Loudness()  # the owner's voice and Nuero's voice, so the drop reacts to sound
     orb = OrbWindow(settings.orb_size, settings.orb_margin, level_source=loudness.read)
@@ -296,7 +297,7 @@ def main() -> int:
     bridge.state.connect(orb.set_state)
     lock = VoiceLock(
         ROOT / "voiceprint.npy", ROOT / "passkey.json",
-        settings.voice_match_threshold, resemblyzer_embedder(),
+        settings.voice_match_threshold, speaker_embedder(SPEAKER_DIR),
     )
 
     api_key = load_api_key()

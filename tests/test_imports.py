@@ -21,7 +21,7 @@ MODULES = [
     "pyautogui",
     "dotenv",
     "numpy",
-    "resemblyzer",
+    "sherpa_onnx",
 ]
 
 

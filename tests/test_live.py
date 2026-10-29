@@ -644,3 +644,16 @@ def test_personality_comes_from_the_shared_brain_file():
     assert LIVE_PROMPT.startswith(brain["identity"].format(device="Windows laptop"))
     for key in ("tools", "answer_out_loud", "turn_off"):
         assert brain[key] in LIVE_PROMPT
+
+
+def test_turn_off_is_never_voice_checked():
+    # Real log (28-29 Oct): "Just turn off." scored low and got the passkey bar instead of turning off.
+    checked = []
+    player = FakePlayer()
+    turns = [[resp(heard="Just turn off."), resp(data=b"BYE"), resp(turn_complete=True)]]
+    r = converse(turns, player=player, start_verified=True,
+                 speaker_check=lambda audio: checked.append(1) or False,
+                 mic_chunk=SPEECH, after_chunks=25, idle=40, intruder_audio=b"OOPS")
+    assert checked == []
+    assert r.outcome == "turn_off"
+    assert b"OOPS" not in player.played

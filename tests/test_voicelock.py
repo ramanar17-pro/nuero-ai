@@ -242,3 +242,33 @@ def test_typed_passkey_must_match_exactly(tmp_path):
         assert not check_passkey(wrong, path), wrong
     assert passkey_closeness("Moon#River", path) == 0.0  # nothing about it is kept to compare
     assert "Moon" not in path.read_text(encoding="utf-8")  # only a hash is stored
+
+
+def test_two_models_combined_give_the_average_of_their_scores():
+    # 29 Oct real test on the owner's 20 recordings vs 17 other voices: the old model overlapped
+    # (gap -0.07); TitaNet and ERes2Net together kept every other voice below the owner (gap +0.10).
+    from nuero.voicelock import combine
+
+    a1, a2 = np.array([1.0, 0.0]), np.array([0.0, 2.0, 0.0])  # model 1 and model 2 for clip A
+    b1, b2 = np.array([0.6, 0.8]), np.array([0.0, 0.0, 1.0])  # for clip B
+    score = float(combine([a1, a2]) @ combine([b1, b2]))
+    assert abs(score - (0.6 + 0.0) / 2) < 1e-9
+
+
+def test_voiceprint_keeps_each_model_s_half_balanced():
+    from nuero.voicelock import combine
+
+    clips = [combine([np.array([1.0, 0.0]), np.array([0.0, 1.0])]),
+             combine([np.array([0.0, 1.0]), np.array([0.0, 1.0])])]
+    voiceprint = build_voiceprint(clips, lambda c: c, parts=2)
+    first, second = voiceprint[:2], voiceprint[2:]
+    assert abs(np.linalg.norm(first) - np.linalg.norm(second)) < 1e-9
+    assert abs(np.linalg.norm(voiceprint) - 1) < 1e-9
+
+
+def test_mid_conversation_uses_the_same_bar_as_the_start(files):
+    voices = {b"start": np.array([1.0, 0.0]), b"owner": np.array([0.85, 0.53]), b"other": np.array([0.3, 0.95])}
+    lock = make_lock(files, embed=lambda audio: voices[audio])  # threshold 0.8
+    lock.start_session(b"start")
+    assert lock.same_speaker(b"owner")  # 0.85: above the bar
+    assert not lock.same_speaker(b"other")  # 0.30 against both the session and the voiceprint

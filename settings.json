@@ -3,7 +3,7 @@
   "gemini_model": "gemini-3.5-flash",
   "orb_size": 220,
   "orb_margin": 8,
-  "voice_match_threshold": 0.62,
+  "voice_match_threshold": 0.42,
   "listen_start_timeout_s": 5,
   "listen_max_s": 15,
   "live_model": "gemini-3.1-flash-live-preview",

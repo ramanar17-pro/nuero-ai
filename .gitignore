@@ -12,3 +12,6 @@ NOthing.png
 nuero.lock
 admin.json
 assets/voice_cache/
+voice_samples/
+assets/models/speaker/
+voiceprint*.npy

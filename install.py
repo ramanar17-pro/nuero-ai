@@ -46,8 +46,19 @@ def pip(*args: str) -> None:
 def install_requirements() -> None:
     print("Installing Python packages (this can take a few minutes)...")
     pip("-r", str(ROOT / "requirements.txt"))
-    pip("torch", "--index-url", "https://download.pytorch.org/whl/cpu")
-    pip("--no-deps", "resemblyzer")
+    pip("sherpa-onnx")
+
+
+def download_speaker_models(target: Path = ROOT / "assets" / "models" / "speaker", fetch=None) -> None:
+    """The two voice models for the voice check (free, offline once downloaded)."""
+    from nuero.voicelock import SPEAKER_MODEL_URL, SPEAKER_MODELS
+
+    fetch = fetch or urllib.request.urlretrieve
+    target.mkdir(parents=True, exist_ok=True)
+    for name in SPEAKER_MODELS:
+        if not (target / name).exists():
+            print(f"Downloading voice model {name}...")
+            fetch(SPEAKER_MODEL_URL + name, str(target / name))
 
 
 def extract_model(zip_path, target: Path) -> None:
@@ -112,7 +123,9 @@ def enroll_voice() -> None:
     import numpy as np
 
     from nuero.ears import Ears
-    from nuero.voicelock import build_voiceprint, resemblyzer_embedder
+    import wave
+
+    from nuero.voicelock import SPEAKER_MODELS, build_voiceprint, speaker_embedder
 
     ears = Ears(start_timeout=8, max_seconds=10)
     print("\nVoice setup: read each sentence aloud in your normal voice.")
@@ -120,7 +133,17 @@ def enroll_voice() -> None:
     for number, sentence in enumerate(ENROLL_SENTENCES, 1):
         clips.append(_record(ears, f'\n[{number}/{len(ENROLL_SENTENCES)}] Say: "{sentence}"').audio)
     print("Building your voiceprint...")
-    np.save(VOICEPRINT, build_voiceprint(clips, resemblyzer_embedder()))
+    samples = ROOT / "voice_samples"  # kept on this laptop only, to re-tune the voice check later
+    samples.mkdir(exist_ok=True)
+    for number, clip in enumerate(clips, 1):
+        with wave.open(str(samples / f"long_{number:02}.wav"), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(clip)
+    download_speaker_models()
+    np.save(VOICEPRINT, build_voiceprint(clips, speaker_embedder(ROOT / "assets" / "models" / "speaker"),
+                                         parts=len(SPEAKER_MODELS)))
     print("Voiceprint saved.")
 
 
@@ -174,6 +197,7 @@ def main(argv=None) -> None:
         return
     install_requirements()
     download_vosk()
+    download_speaker_models()
     prepare_whisper()
     ask_api_key()
     enroll_voice()

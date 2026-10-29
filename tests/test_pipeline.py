@@ -567,16 +567,16 @@ def test_owner_is_never_asked_to_type():
     assert parts.lines == [] and live.starts_verified == [True]
 
 
-def test_suspicious_voice_mid_conversation_types_the_passkey_too():
-    from nuero.pipeline import WRITE_PASSKEY
-
-    lock = FakeLock(owner=True, passkey=["ok"])
+def test_other_voice_mid_conversation_gets_oops_not_the_passkey():
+    # The owner's rule (29 Oct): passkey only at the start; mid-conversation another voice hears
+    # "Oops, this is not Ramanar" and Nuero turns off.
+    lock = FakeLock(owner=True)
     live = FakeLive()
-    pipeline, parts = build_typed(lock, ["blue tigers singing"], live=live)
+    pipeline, parts = build_typed(lock, [], live=live)
     pipeline.run_once()
     assert live.verifiers == [None]  # Gemini never asks for the passkey out loud
-    assert live.typed_checks[0]() is True  # what Live calls when a voice sounds wrong
-    assert parts.lines == [WRITE_PASSKEY]
+    assert live.typed_checks == [None]  # so Live says "Oops" and turns off
+    assert parts.lines == []
 
 
 def test_backup_path_also_types_the_passkey():

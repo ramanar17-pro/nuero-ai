@@ -321,6 +321,8 @@ class LiveConversation:
         if self._turn_checked or not self.verified or self._speaker_check is None:
             return
         self._turn_checked = True
+        if is_turn_off_command(self._heard):
+            return  # "turn off" always just turns off (real log: it got the passkey bar instead)
         if self._gate is not None:
             enough = len(self._utterance) >= GATE_MIN_CHECK_BYTES  # every "Hey Nuero" sentence
         else:
