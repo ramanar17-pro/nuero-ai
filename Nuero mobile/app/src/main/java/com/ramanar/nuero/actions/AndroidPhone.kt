@@ -193,10 +193,14 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
 
     private fun has(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun askFor(permission: String, why: String): String {
-        Nuero.permissionRequests.tryEmit(permission)
-        return "I need permission to $why. Please tap Allow on the Nuero screen, then ask me again."
+    private fun askFor(why: String): String {
+        Nuero.permissionRequests.tryEmit(PEOPLE_PERMISSIONS)
+        return "I need permission to $why. Please tap Allow for each one on the Nuero screen, then ask me again."
     }
+
+    /** Contacts, calls and SMS are asked for together, before anything is prepared (real test: the call
+     *  permission was only asked after "yes", so the dialler opened instead of calling). */
+    private fun missing(vararg permissions: String) = permissions.any { !has(it) }
 
     private class Person(val name: String, val values: List<String>)
 
@@ -228,7 +232,9 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
     }
 
     private fun prepareCall(spoken: String): ToolResult {
-        if (!has(Manifest.permission.READ_CONTACTS)) return ToolResult(askFor(Manifest.permission.READ_CONTACTS, "read your contacts"))
+        if (missing(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) {
+            return ToolResult(askFor("read your contacts and make calls"))
+        }
         val (person, problem) = findPerson(spoken, "phone")
         if (person == null) return ToolResult(problem!!)
         val number = person.values.first()
@@ -239,10 +245,13 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
 
     private fun prepareMessage(app: String, spoken: String, message: String): ToolResult {
         if (message.isEmpty()) return ToolResult("What should the message say?")
-        if (!has(Manifest.permission.READ_CONTACTS)) return ToolResult(askFor(Manifest.permission.READ_CONTACTS, "read your contacts"))
+        val sms = app.contains("sms") || app.contains("text")
+        if (missing(Manifest.permission.READ_CONTACTS) || (sms && missing(Manifest.permission.SEND_SMS))) {
+            return ToolResult(askFor(if (sms) "read your contacts and send SMS" else "read your contacts"))
+        }
         val (person, problem) = findPerson(spoken, "phone")
         if (person == null) return ToolResult(problem!!)
-        val kind = if (app.contains("sms") || app.contains("text")) "sms" else "whatsapp"
+        val kind = if (sms) "sms" else "whatsapp"
         val number = if (kind == "whatsapp") Matching.internationalNumber(person.values.first())
             ?: return ToolResult("I can't use ${person.name}'s number for WhatsApp.") else person.values.first()
         val where = if (kind == "sms") "an SMS" else "a WhatsApp message"
@@ -253,7 +262,7 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
     private fun prepareEmail(to: String, subject: String, body: String): ToolResult {
         if (body.isEmpty()) return ToolResult("What should the email say?")
         val (who, address) = if (to.contains("@")) to to to else {
-            if (!has(Manifest.permission.READ_CONTACTS)) return ToolResult(askFor(Manifest.permission.READ_CONTACTS, "read your contacts"))
+            if (missing(Manifest.permission.READ_CONTACTS)) return ToolResult(askFor("read your contacts"))
             val (person, problem) = findPerson(to, "email")
             if (person == null) return ToolResult(problem!!)
             person.name to person.values.first()
@@ -277,16 +286,12 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
     }
 
     private fun call(draft: Draft): String {
-        if (!has(Manifest.permission.CALL_PHONE)) {
-            return launch(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", draft.to, null)))
-                ?: "I opened the dialler for ${draft.who}. Tap call. (Allow Nuero to make calls and I'll call directly next time.)"
-                    .also { Nuero.permissionRequests.tryEmit(Manifest.permission.CALL_PHONE) }
-        }
+        if (!has(Manifest.permission.CALL_PHONE)) return askFor("make calls")
         return launch(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", draft.to, null))) ?: "Calling ${draft.who}."
     }
 
     private fun sms(draft: Draft): String {
-        if (!has(Manifest.permission.SEND_SMS)) return askFor(Manifest.permission.SEND_SMS, "send SMS")
+        if (!has(Manifest.permission.SEND_SMS)) return askFor("send SMS")
         @Suppress("DEPRECATION")  // Android 11 has no SmsManager system service yet
         val sms = (if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else SmsManager.getDefault())
             ?: return "This phone can't send SMS."
@@ -297,10 +302,13 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
     private fun whatsapp(draft: Draft): String {
         val link = Uri.parse("https://api.whatsapp.com/send?phone=${draft.to}&text=${URLEncoder.encode(draft.body, "UTF-8").replace("+", "%20")}")
         val app = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { installed(it) } ?: return "WhatsApp isn't installed."
-        launch(Intent(Intent.ACTION_VIEW, link).setPackage(app))?.let { return it }
-        if (!NueroAccess.isOn) return "I opened WhatsApp with the message ready. Tap Send, sir. " +
-            "To let me press Send myself, turn on Nuero in Accessibility settings."
-        return if (NueroAccess.pressSend(app, listOf("$app:id/send"))) "WhatsApp message sent to ${draft.who}."
+        val chat = Intent(Intent.ACTION_VIEW, link).setPackage(app)
+        if (!NueroAccess.isOn) return launch(chat) ?: ("I opened WhatsApp with the message ready. Tap Send, sir. " +
+            "To let me press Send myself, turn on Nuero in Accessibility settings.")
+        var problem: String? = null
+        val sent = NueroAccess.openAndPressSend(app, listOf("$app:id/send")) { problem = launch(chat) }
+        problem?.let { return it }
+        return if (sent) "WhatsApp message sent to ${draft.who}."
         else "I opened the chat with the message ready, but couldn't press Send. Please tap Send."
     }
 
@@ -309,10 +317,16 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
         val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${draft.to}?subject=${enc(draft.subject)}&body=${enc(draft.body)}"))
         val gmail = "com.google.android.gm"
         if (installed(gmail)) mail.setPackage(gmail)
-        launch(mail)?.let { return it }
-        if (!installed(gmail) || !NueroAccess.isOn) return "I opened the email with everything filled in. Tap Send, sir."
-        return if (NueroAccess.pressSend(gmail, listOf("$gmail:id/send"))) "Email sent to ${draft.who}."
+        if (!installed(gmail) || !NueroAccess.isOn) return launch(mail) ?: "I opened the email with everything filled in. Tap Send, sir."
+        var problem: String? = null
+        val sent = NueroAccess.openAndPressSend(gmail, listOf("$gmail:id/send")) { problem = launch(mail) }
+        problem?.let { return it }
+        return if (sent) "Email sent to ${draft.who}."
         else "I opened the email ready to go, but couldn't press Send. Please tap Send."
+    }
+
+    companion object {
+        val PEOPLE_PERMISSIONS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS)
     }
 
     private fun installed(pkg: String) = try {

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.ramanar.nuero.access.NueroAccess
+import com.ramanar.nuero.actions.AndroidPhone
 import com.ramanar.nuero.settings.Settings as NueroSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -100,8 +101,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The three phone settings Nuero's actions need, each switched on once by the owner. */
+    /** Sends Nuero's log (never the key or passkey) to WhatsApp, Gmail... so problems can be fixed without a cable. */
+    private fun shareLog() {
+        val text = listOf("nuero.log.1", "nuero.log").map { java.io.File(filesDir, it) }.filter { it.exists() }
+            .joinToString("") { it.readText() }.takeLast(20_000).ifEmpty { "(the log is empty)" }
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, "Nuero log").putExtra(Intent.EXTRA_TEXT, text)
+        startActivity(Intent.createChooser(send, "Share Nuero's log"))
+    }
+
+    private fun has(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
     @Composable
-    private fun SettingsChecklist() {
+    private fun SettingsChecklist(askPeople: () -> Unit) {
         checks.collectAsState().value  // re-read when the owner comes back
         val rows = listOf(
             Triple("Open apps from the background", Settings.canDrawOverlays(this)) {
@@ -110,6 +122,7 @@ class MainActivity : ComponentActivity() {
                 openSetting(Settings.ACTION_ACCESSIBILITY_SETTINGS, false) },
             Triple("Change brightness", Settings.System.canWrite(this)) {
                 openSetting(Settings.ACTION_MANAGE_WRITE_SETTINGS, true) },
+            Triple("Call, send SMS and read contacts", AndroidPhone.PEOPLE_PERMISSIONS.all { has(it) }) { askPeople() },
         )
         if (rows.all { it.second }) return
         Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
@@ -132,9 +145,9 @@ class MainActivity : ComponentActivity() {
         val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startTalking() else state.value = UiState.Problem("Nuero needs the microphone to hear you.")
         }
-        // An action needs a permission (contacts, calls, SMS): show Android's "Allow" pop-up.
-        val askOther = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-        LaunchedEffect(Unit) { Nuero.permissionRequests.collect { askOther.launch(it) } }
+        // An action needs permissions (contacts, calls, SMS): show Android's "Allow" pop-ups.
+        val askPeople = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { checks.value++ }
+        LaunchedEffect(Unit) { Nuero.permissionRequests.collect { askPeople.launch(it) } }
         val onTap = {
             when {
                 talking -> NueroService.stop(this)
@@ -165,7 +178,10 @@ class MainActivity : ComponentActivity() {
             )
             Spacer(Modifier.height(8.dp))
             Text("Nuero $version", color = Color(0xFF666688), fontSize = 12.sp)
-            SettingsChecklist()
+            SettingsChecklist { askPeople.launch(AndroidPhone.PEOPLE_PERMISSIONS) }
+            Spacer(Modifier.height(16.dp))
+            Text("Share log", color = Color(0xFF7777AA), fontSize = 13.sp,
+                modifier = Modifier.padding(8.dp).clickable { shareLog() })
         }
     }
 

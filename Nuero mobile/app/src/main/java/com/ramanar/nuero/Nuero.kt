@@ -8,6 +8,6 @@ object Nuero {
     val state = MutableStateFlow<UiState>(UiState.Idle)
     val level = MutableStateFlow(0f)
     /** Android permissions an action needs; the screen shows the "Allow" pop-up. */
-    val permissionRequests = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val permissionRequests = MutableSharedFlow<Array<String>>(extraBufferCapacity = 4)
     @Volatile var screenVisible = false
 }
