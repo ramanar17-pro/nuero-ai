@@ -1,6 +1,7 @@
 package com.ramanar.nuero.actions
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,10 +10,14 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
 import com.ramanar.nuero.Nuero
 import com.ramanar.nuero.NueroLog
@@ -38,7 +43,7 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
         "torch" -> ToolResult(torch(args.optBoolean("on", true)))
         "set_alarm" -> ToolResult(alarm(args.optInt("hour"), args.optInt("minute"), Tools.args(args, "label")))
         "set_timer" -> ToolResult(timer(args.optInt("seconds")))
-        "prepare_call" -> prepareCall(Tools.args(args, "contact"))
+        "prepare_call" -> prepareCall(Tools.args(args, "contact"), if (args.has("sim")) args.optInt("sim") else null)
         "prepare_message" -> prepareMessage(Tools.args(args, "app").lowercase(), Tools.args(args, "contact"), Tools.args(args, "message"))
         "prepare_email" -> prepareEmail(Tools.args(args, "to"), Tools.args(args, "subject"), Tools.args(args, "body"))
         "send_prepared" -> ToolResult(if (draft == null) "There's nothing prepared." else send(draft))
@@ -231,16 +236,43 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
         }
     }
 
-    private fun prepareCall(spoken: String): ToolResult {
-        if (missing(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) {
-            return ToolResult(askFor("read your contacts and make calls"))
-        }
+    private class Sim(val handle: PhoneAccountHandle, val label: String)
+
+    /** The SIMs that can make calls, in slot order, with their network names ("Jio", "Airtel"). */
+    @SuppressLint("MissingPermission")  // checked before every use
+    private fun sims(): List<Sim> {
+        val telecom = context.getSystemService(TelecomManager::class.java)
+        val subs = context.getSystemService(SubscriptionManager::class.java)?.activeSubscriptionInfoList.orEmpty()
+        return telecom.callCapablePhoneAccounts.map { handle ->
+            val sub = subs.firstOrNull { it.subscriptionId.toString() == handle.id || it.iccId == handle.id }
+            val name = sub?.displayName?.toString() ?: telecom.getPhoneAccount(handle)?.label?.toString() ?: ""
+            Triple(sub?.simSlotIndex ?: Int.MAX_VALUE, handle, name)
+        }.sortedBy { it.first }.map { Sim(it.second, it.third) }
+    }
+
+    private fun simNames(sims: List<Sim>) =
+        sims.mapIndexed { i, sim -> "SIM ${i + 1}" + if (sim.label.isNotEmpty()) " (${sim.label})" else "" }.joinToString(" or ")
+
+    @SuppressLint("MissingPermission")
+    private fun prepareCall(spoken: String, simAsked: Int?): ToolResult {
+        if (missing(*PEOPLE_PERMISSIONS)) return ToolResult(askFor("read your contacts, see your SIMs and make calls"))
         val (person, problem) = findPerson(spoken, "phone")
         if (person == null) return ToolResult(problem!!)
         val number = person.values.first()
+        val sims = sims()
+        val hasDefault = context.getSystemService(TelecomManager::class.java).getDefaultOutgoingPhoneAccount("tel") != null
+        // Two SIMs and no default: the phone would show "SIM 1 or SIM 2?" itself, so Nuero asks first (owner's request).
+        val sim = when (val pick = Matching.pickSim(sims.size, simAsked, hasDefault)) {
+            SimPick.Ask -> return ToolResult("Ask the owner which SIM to call ${person.name} from: ${simNames(sims)}? " +
+                "Then call prepare_call again with sim 1 or 2.")
+            SimPick.Invalid -> return ToolResult("This phone has ${simNames(sims)}. Ask which one.")
+            SimPick.Default -> -1
+            is SimPick.Use -> pick.index
+        }
+        val from = if (sim >= 0) " from " + simNames(listOf(sims[sim])).replace("SIM 1", "SIM ${sim + 1}") else ""
         val more = if (person.values.size > 1) " (they have ${person.values.size} numbers; this is the first)" else ""
-        return ToolResult("Ready to call ${person.name} on ${Matching.spokenNumber(number)}$more. Ask 'Shall I call?' and wait.",
-            Draft("call", person.name, number))
+        return ToolResult("Ready to call ${person.name} on ${Matching.spokenNumber(number)}$from$more. Ask 'Shall I call?' and wait.",
+            Draft("call", person.name, number, sim = sim))
     }
 
     private fun prepareMessage(app: String, spoken: String, message: String): ToolResult {
@@ -285,9 +317,17 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
         }
     }
 
+    /** Through Android's call service, on the chosen SIM: no SIM chooser, and it works from the background. */
+    @SuppressLint("MissingPermission")
     private fun call(draft: Draft): String {
-        if (!has(Manifest.permission.CALL_PHONE)) return askFor("make calls")
-        return launch(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", draft.to, null))) ?: "Calling ${draft.who}."
+        if (missing(*PEOPLE_PERMISSIONS)) return askFor("make calls")
+        val extras = Bundle()
+        if (draft.sim >= 0) {
+            val sim = sims().getOrNull(draft.sim) ?: return "SIM ${draft.sim + 1} isn't available right now."
+            extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, sim.handle)
+        }
+        context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", draft.to, null), extras)
+        return "Calling ${draft.who}" + (if (draft.sim >= 0) " from SIM ${draft.sim + 1}." else ".")
     }
 
     private fun sms(draft: Draft): String {
@@ -326,7 +366,8 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
     }
 
     companion object {
-        val PEOPLE_PERMISSIONS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS)
+        val PEOPLE_PERMISSIONS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
+            Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
     }
 
     private fun installed(pkg: String) = try {

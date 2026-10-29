@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
                 openSetting(Settings.ACTION_ACCESSIBILITY_SETTINGS, false) },
             Triple("Change brightness", Settings.System.canWrite(this)) {
                 openSetting(Settings.ACTION_MANAGE_WRITE_SETTINGS, true) },
-            Triple("Call, send SMS and read contacts", AndroidPhone.PEOPLE_PERMISSIONS.all { has(it) }) { askPeople() },
+            Triple("Call (choose SIM), send SMS and read contacts", AndroidPhone.PEOPLE_PERMISSIONS.all { has(it) }) { askPeople() },
         )
         if (rows.all { it.second }) return
         Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {

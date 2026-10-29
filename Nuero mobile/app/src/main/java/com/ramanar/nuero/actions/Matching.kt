@@ -7,8 +7,23 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** Which SIM to call from. */
+sealed class SimPick {
+    object Default : SimPick()  // one SIM, or the phone has a default: no chooser appears
+    object Ask : SimPick()  // two SIMs and no default: ask "SIM 1 or SIM 2?"
+    object Invalid : SimPick()  // the owner named a SIM that isn't there
+    data class Use(val index: Int) : SimPick()  // 0-based
+}
+
 /** Plain logic behind the phone's actions, kept apart from Android so it can be tested on the laptop. */
 object Matching {
+    /** [asked] is the SIM number the owner said (1 or 2), or null. */
+    fun pickSim(simCount: Int, asked: Int?, hasDefault: Boolean): SimPick = when {
+        asked != null -> if (asked in 1..simCount) SimPick.Use(asked - 1) else SimPick.Invalid
+        simCount <= 1 || hasDefault -> SimPick.Default
+        else -> SimPick.Ask
+    }
+
     private fun simple(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").split(" ")
         .filter { it.isNotEmpty() }.joinToString(" ")
 

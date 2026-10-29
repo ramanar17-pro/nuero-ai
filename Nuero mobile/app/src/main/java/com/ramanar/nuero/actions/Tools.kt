@@ -10,8 +10,9 @@ data class Draft(
     val to: String,  // number or email address
     val subject: String = "",
     val body: String = "",
+    val sim: Int = -1,  // calls only: 0-based SIM, -1 for the phone's default
 ) {
-    val key get() = listOf(kind, to, subject, body).joinToString("|")
+    val key get() = listOf(kind, to, subject, body, sim).joinToString("|")
 }
 
 data class ToolResult(val text: String, val draft: Draft? = null)
@@ -40,7 +41,8 @@ object Tools {
             mapOf("hour" to int("0 to 23."), "minute" to int("0 to 59."), "label" to str("What it's for, may be empty.")), listOf("hour", "minute")),
         Tool("set_timer", "Start a timer in the clock app.", mapOf("seconds" to int("Total length in seconds.")), listOf("seconds")),
         Tool("prepare_call", "Prepare a phone call to a contact. Nothing happens yet: say who and the number, ask 'Shall I call?'.",
-            mapOf("contact" to str("Contact name as the owner said it, e.g. 'Amma'.")), listOf("contact")),
+            mapOf("contact" to str("Contact name as the owner said it, e.g. 'Amma'."),
+                "sim" to int("1 or 2, only when the owner said which SIM to call from.")), listOf("contact")),
         Tool("prepare_message", "Prepare a WhatsApp or SMS message. Nothing is sent yet: read it back and ask 'Shall I send it?'.",
             mapOf("app" to str("whatsapp or sms"), "contact" to str("Contact name as the owner said it."),
                 "message" to str("The message, in the language the owner asked for.")), listOf("app", "contact", "message")),
@@ -54,6 +56,7 @@ object Tools {
     const val PHONE_RULES = "To call, message or email someone: call prepare_call, prepare_message or prepare_email, " +
         "read back who (and the message), ask 'Shall I send it?' or 'Shall I call?', and wait for the answer. " +
         "Call send_prepared only after they say yes, and only once. If several contacts match, ask which one. " +
+        "If prepare_call asks which SIM, ask the owner 'SIM 1 or SIM 2?' and call prepare_call again with their answer. " +
         "Never send messages to more than one person at a time."
 
     fun args(json: JSONObject, name: String) = json.optString(name, "").trim()
