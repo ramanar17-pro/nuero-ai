@@ -10,6 +10,11 @@ import com.ramanar.nuero.live.Conversation
 import com.ramanar.nuero.live.LiveProtocol
 import com.ramanar.nuero.live.Outcome
 import com.ramanar.nuero.live.State
+import com.ramanar.nuero.live.VoiceGuard
+import com.ramanar.nuero.voice.Passkey
+import com.ramanar.nuero.voice.PasskeyPrompt
+import com.ramanar.nuero.voice.VoiceEngine
+import com.ramanar.nuero.voice.VoiceLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -40,7 +45,14 @@ class Session(
     private val phone: (OkHttpClient) -> AndroidPhone,
     private val onState: (UiState) -> Unit,
     private val onLevel: (Float) -> Unit,
+    private val passkey: Passkey? = null,  // with a voiceprint: the owner's voice rules apply
+    private val clip: (String) -> ByteArray? = { null },  // Nuero's own recorded sentences ("oops", ...)
+    private val showScreen: () -> Unit = {},  // the passkey bar is on Nuero's screen
 ) {
+    // Voice checks take a moment; they run here so the mic and the network keep flowing.
+    private val voiceWork = Executors.newSingleThreadExecutor { Thread(it, "nuero-voice") }
+    private val lock = if (passkey != null && VoiceEngine.hasVoiceprint && VoiceEngine.modelsReady)
+        VoiceLock(VoiceEngine::embed, VoiceEngine::voiceprint, NueroLog::info) else null
     private val work = Executors.newSingleThreadScheduledExecutor { Thread(it, "nuero-session") }
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
     // Actions can take seconds (a web lookup, waiting for WhatsApp); they run here so the mic keeps flowing.
@@ -74,11 +86,58 @@ class Session(
                     post { reply(result) }
                 }
             },
+            guard = lock?.let { Guard(it, passkey!!) },
         )
         val request = Request.Builder().url(LiveProtocol.url(apiKey)).build()
         socket = http.newWebSocket(request, Listener())
         work.scheduleWithFixedDelay({ talk?.tick() }, 1, 1, TimeUnit.SECONDS)
         NueroLog.info("Conversation started")
+    }
+
+    /** Nuero's voice rules on the phone: checks run on [voiceWork], answers come back on [work]. */
+    private inner class Guard(private val lock: VoiceLock, private val passkey: Passkey) : VoiceGuard {
+        override fun check(pcm: ByteArray, first: Boolean, verdict: (Boolean) -> Unit) = voiceWork.execute {
+            val ok = if (first) lock.isOwner(pcm) else lock.sameSpeaker(pcm)
+            if (first && ok) lock.startSession(pcm)
+            post { verdict(ok) }
+        }
+
+        override fun askPasskey(done: (Boolean) -> Unit) = voiceWork.execute {
+            if (!Nuero.screenVisible) showScreen()
+            say("write_passkey")
+            while (true) {
+                val typed = PasskeyPrompt.ask() ?: break
+                when (passkey.check(typed)) {
+                    Passkey.Result.OK -> {
+                        NueroLog.info("Passkey accepted")
+                        post { done(true) }
+                        return@execute
+                    }
+                    Passkey.Result.WRONG -> say("try_again")
+                    Passkey.Result.LOCKED -> {
+                        say("locked")
+                        break
+                    }
+                }
+            }
+            NueroLog.info("No passkey")
+            post { done(false) }
+        }
+
+        override fun sayOops(done: () -> Unit) = voiceWork.execute {
+            say("oops")
+            post { done() }
+        }
+
+        override fun adopt(pcm: ByteArray) = voiceWork.execute { lock.startSession(pcm) }
+
+        private fun say(name: String) {
+            val pcm = clip(name) ?: return
+            onState(UiState.Speaking)
+            speaker?.play(pcm)
+            Thread.sleep(200)
+            speaker?.waitDone(10_000)
+        }
     }
 
     /** The owner tapped the drop again. */
@@ -138,6 +197,8 @@ class Session(
         finished = true
         mic?.stop()
         if (how == Outcome.TURN_OFF.name.lowercase()) speaker?.waitDone(10_000)  // let "Bye, sir" finish
+        PasskeyPrompt.close()
+        voiceWork.shutdownNow()
         socket?.close(1000, "done")
         speaker?.release()
         NueroLog.info("Conversation ended: $how")

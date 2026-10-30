@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import com.ramanar.nuero.actions.AndroidPhone
 import com.ramanar.nuero.brain.Brain
 import com.ramanar.nuero.settings.Settings
+import com.ramanar.nuero.voice.Passkey
+import com.ramanar.nuero.voice.VoiceEngine
 
 /**
  * Keeps a conversation going when another app is on screen (WhatsApp, YouTube...). Android only lets
@@ -39,6 +41,7 @@ class NueroService : Service() {
         ServiceCompat.startForeground(this, 1, notification(), if (Build.VERSION.SDK_INT >= 30)
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         NueroLog.init(this)
+        VoiceEngine.init(this)
         val settings = Settings(this)
         val brain = Brain(assets.open("brain.json").bufferedReader().readText())
         session = Session(
@@ -55,6 +58,11 @@ class NueroService : Service() {
                 }
             },
             onLevel = { Nuero.level.value = it },
+            passkey = passkey(settings),
+            showScreen = {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            clip = { name -> runCatching { assets.open("voice/$name.pcm").readBytes() }.getOrNull() },
         ).also { it.start() }
     }
 
@@ -82,6 +90,12 @@ class NueroService : Service() {
 
     companion object {
         private const val CHANNEL = "nuero"
+        private var shared: Passkey? = null
+
+        /** One for the whole app, so 3 wrong tries lock it even across conversations. */
+        @Synchronized
+        fun passkey(settings: Settings): Passkey =
+            shared ?: Passkey({ settings.passkeyHash }, { settings.passkeyHash = it }).also { shared = it }
         private const val STOP = "com.ramanar.nuero.STOP"
 
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, NueroService::class.java))

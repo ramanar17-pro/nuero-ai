@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.ramanar.nuero.access.NueroAccess
 import com.ramanar.nuero.actions.AndroidPhone
+import com.ramanar.nuero.voice.VoiceEngine
 import com.ramanar.nuero.settings.Settings as NueroSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -63,16 +64,36 @@ class MainActivity : ComponentActivity() {
     private val talking get() = state.value !is UiState.Idle && state.value !is UiState.Problem
     private lateinit var settings: NueroSettings
     private val checks = MutableStateFlow(0)  // bumped when the owner comes back from a settings screen
+    private val stage = MutableStateFlow("talk")
+
+    /** First-time setup in order: Gemini key, passkey, voice; then the drop. */
+    private fun nextStage() = when {
+        !settings.isSetUp -> "setup"
+        settings.passkeyHash == null -> "passkey"
+        !VoiceEngine.hasVoiceprint -> "voice"
+        else -> "talk"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NueroLog.init(this)
+        VoiceEngine.init(this)
         settings = NueroSettings(this)
+        stage.value = nextStage()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                var setUp by remember { mutableStateOf(settings.isSetUp) }
-                if (setUp) TalkScreen(version) else SetupScreen { setUp = true }
+                when (stage.collectAsState().value) {
+                    "setup" -> SetupScreen { stage.value = nextStage() }
+                    "passkey" -> PasskeySetupScreen { typed ->
+                        NueroService.passkey(settings).set(typed)
+                        NueroLog.info("Passkey set")
+                        stage.value = nextStage()
+                    }
+                    "voice" -> VoiceSetupScreen(onDone = { stage.value = "talk" },
+                        onSkip = if (VoiceEngine.hasVoiceprint) ({ stage.value = "talk" }) else null)
+                    else -> TalkScreen(version)
+                }
             }
         }
     }
@@ -178,10 +199,13 @@ class MainActivity : ComponentActivity() {
             )
             Spacer(Modifier.height(8.dp))
             Text("Nuero $version", color = Color(0xFF666688), fontSize = 12.sp)
+            PasskeyBar()
             SettingsChecklist { askPeople.launch(AndroidPhone.PEOPLE_PERMISSIONS) }
             Spacer(Modifier.height(16.dp))
             Text("Share log", color = Color(0xFF7777AA), fontSize = 13.sp,
                 modifier = Modifier.padding(8.dp).clickable { shareLog() })
+            Text("Re-record my voice", color = Color(0xFF7777AA), fontSize = 13.sp,
+                modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "voice" })
         }
     }
 

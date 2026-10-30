@@ -30,6 +30,11 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Voice check library (sherpa-onnx, same models as the laptop)
+        run: |
+          mkdir -p app/libs
+          curl -sSL -o app/libs/sherpa-onnx.aar             https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-static-link-onnxruntime-2.0.1.aar
+
       - name: Tests
         run: gradle testReleaseUnitTest --no-daemon
 

@@ -37,6 +37,11 @@ class Settings(context: Context) {
 
     val isSetUp: Boolean get() = apiKey.isNotBlank()
 
+    /** The typed passkey's salted hash (voice.Passkey); the passkey itself is never stored. */
+    var passkeyHash: String?
+        get() = prefs.getString("passkey_hash", null)
+        set(value) = prefs.edit().putString("passkey_hash", value).apply()
+
     private companion object {
         const val FILE = "nuero_settings"
     }

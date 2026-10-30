@@ -17,6 +17,8 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
+        // Real phones only (the voice models' native code is large): 32-bit and 64-bit ARM.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     // The signing key comes from GitHub Secrets (see tools/set_signing_secrets.py); never from the repo.
@@ -44,7 +46,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // sherpa-onnx's Android package is built with a newer Kotlin; its API is plain and works here.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
+    }
     buildFeatures { compose = true }
 
     // shared/brain.json: Nuero's personality, the same file the laptop reads.
@@ -61,6 +67,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // Voice check (same models as the laptop). Downloaded by the GitHub build, see .github/workflows/android.yml.
+    implementation(files("libs/sherpa-onnx.aar"))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")  // the real org.json for JVM tests (Android's is a stub there)
