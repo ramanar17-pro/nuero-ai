@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.ramanar.nuero.actions.AndroidPhone
 import com.ramanar.nuero.brain.Brain
+import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.settings.Settings
 import com.ramanar.nuero.voice.Passkey
 import com.ramanar.nuero.voice.VoiceEngine
@@ -48,7 +49,11 @@ class NueroService : Service() {
             apiKey = settings.apiKey,
             ownerName = settings.ownerName,
             brain = brain,
-            phone = { http -> AndroidPhone(applicationContext, { settings.homeCity }, http) },
+            phone = { http ->
+                AndroidPhone(applicationContext, { settings.homeCity }, http, Reminders.memory(this)) {
+                    Reminders.schedule(applicationContext)
+                }
+            },
             onState = { state ->
                 Nuero.state.value = state
                 if (state is UiState.Idle || state is UiState.Problem) {

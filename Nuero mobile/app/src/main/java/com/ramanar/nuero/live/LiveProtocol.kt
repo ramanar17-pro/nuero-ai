@@ -47,9 +47,9 @@ object LiveProtocol {
                 .put("speechConfig", JSONObject().put("voiceConfig", JSONObject()
                     .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice)))))
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
-            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
             .put("inputAudioTranscription", JSONObject())
             .put("outputAudioTranscription", JSONObject())
+        if (tools.isNotEmpty()) setup.put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
         return JSONObject().put("setup", setup).toString()
     }
 
@@ -57,6 +57,9 @@ object LiveProtocol {
     fun audio(pcm: ByteArray): String = JSONObject().put("realtimeInput", JSONObject().put("audio", JSONObject()
         .put("data", Base64.getEncoder().encodeToString(pcm))
         .put("mimeType", "audio/pcm;rate=16000"))).toString()
+
+    /** A typed instruction, e.g. the sentence a reminder should say (checked against the real Live API, 28 Oct). */
+    fun text(words: String): String = JSONObject().put("realtimeInput", JSONObject().put("text", words)).toString()
 
     fun toolResponse(id: String, name: String, result: String): String =
         JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(JSONObject()

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.ramanar.nuero.access.NueroAccess
 import com.ramanar.nuero.actions.AndroidPhone
+import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.voice.VoiceEngine
 import com.ramanar.nuero.settings.Settings as NueroSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
         NueroLog.init(this)
         VoiceEngine.init(this)
         settings = NueroSettings(this)
+        runCatching { Reminders.schedule(this) }  // make sure the next reminder's alarm is armed
         stage.value = nextStage()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         setContent {

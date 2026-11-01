@@ -50,6 +50,12 @@ object Tools {
             mapOf("to" to str("Contact name or email address."), "subject" to str("May be empty."), "body" to str("The message.")),
             listOf("to", "body")),
         Tool("send_prepared", "Do the prepared call, message or email. Only after the owner said yes to the read-back."),
+        Tool("remember_note", "Remember something for the owner in Nuero's folder (a note, not tied to a time).",
+            mapOf("text" to str("What to remember.")), listOf("text")),
+        Tool("set_reminder", "Remind the owner of something at a time. Nuero will say it out loud when the time comes.",
+            mapOf("text" to str("What to remind them about, e.g. 'write the test'."),
+                "when" to str("Local date and time, ISO format, e.g. 2026-10-26T07:00.")), listOf("text", "when")),
+        Tool("recall_memory", "Read back the notes and upcoming reminders Nuero is remembering."),
     )
 
     /** Extra instructions for the phone, after the shared brain. */
@@ -57,7 +63,9 @@ object Tools {
         "read back who (and the message), ask 'Shall I send it?' or 'Shall I call?', and wait for the answer. " +
         "Call send_prepared only after they say yes, and only once. If several contacts match, ask which one. " +
         "If prepare_call asks which SIM, ask the owner 'SIM 1 or SIM 2?' and call prepare_call again with their answer. " +
-        "Never send messages to more than one person at a time."
+        "Never send messages to more than one person at a time. " +
+        "To remember something call remember_note; for 'remind me ...' call set_reminder with the exact local time " +
+        "worked out from now; 'what do you remember' calls recall_memory."
 
     fun args(json: JSONObject, name: String) = json.optString(name, "").trim()
 }

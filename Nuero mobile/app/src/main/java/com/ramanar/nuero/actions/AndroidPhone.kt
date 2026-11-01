@@ -22,6 +22,8 @@ import androidx.core.content.ContextCompat
 import com.ramanar.nuero.Nuero
 import com.ramanar.nuero.NueroLog
 import com.ramanar.nuero.access.NueroAccess
+import com.ramanar.nuero.memory.Memory
+import com.ramanar.nuero.memory.Reminders
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,7 +31,13 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /** Does what Gemini asks, on the phone. Each answer is a sentence Gemini turns into speech. */
-class AndroidPhone(private val context: Context, private val homeCity: () -> String, private val http: OkHttpClient) {
+class AndroidPhone(
+    private val context: Context,
+    private val homeCity: () -> String,
+    private val http: OkHttpClient,
+    private val memory: Memory? = null,
+    private val onReminderSet: () -> Unit = {},  // re-arms the reminder alarm
+) {
 
     fun run(name: String, args: JSONObject, draft: Draft?): ToolResult = when (name) {
         "open_app" -> ToolResult(openApp(Tools.args(args, "name")))
@@ -47,7 +55,25 @@ class AndroidPhone(private val context: Context, private val homeCity: () -> Str
         "prepare_message" -> prepareMessage(Tools.args(args, "app").lowercase(), Tools.args(args, "contact"), Tools.args(args, "message"))
         "prepare_email" -> prepareEmail(Tools.args(args, "to"), Tools.args(args, "subject"), Tools.args(args, "body"))
         "send_prepared" -> ToolResult(if (draft == null) "There's nothing prepared." else send(draft))
+        "remember_note" -> ToolResult(memory?.let { it.remember(Tools.args(args, "text")); "Okay, I'll remember that." }
+            ?: "My memory isn't set up.")
+        "set_reminder" -> ToolResult(setReminder(Tools.args(args, "text"), Tools.args(args, "when")))
+        "recall_memory" -> ToolResult(memory?.summary() ?: "My memory isn't set up.")
         else -> ToolResult("Sorry, I can't do that on the phone yet.")
+    }
+
+    // ---------- memory ----------
+
+    private fun setReminder(text: String, whenText: String): String {
+        val memory = memory ?: return "My memory isn't set up."
+        val moment = Reminders.parseTime(whenText) ?: return "Sorry, I couldn't understand that time."
+        return try {
+            memory.remind(text, moment)
+            onReminderSet()
+            "Okay, I'll remind you on ${com.ramanar.nuero.brain.Brain.whenText(moment)} to $text."
+        } catch (e: IllegalArgumentException) {
+            "That time, ${e.message}"
+        }
     }
 
     // ---------- opening things ----------
