@@ -31,14 +31,12 @@ enum class Outcome { TURN_OFF, IDLE, INTRUDER }
  * Each answer must come back on the conversation's thread.
  */
 interface VoiceGuard {
-    /** [first]: the conversation's first sentence, checked against the owner's voice. */
+    /** Is this the owner's voice? [first]: the conversation's first sentence (only for the log). */
     fun check(pcm: ByteArray, first: Boolean, verdict: (Boolean) -> Unit)
     /** "Write the passkey below." and the dots bar; true if the right passkey was typed. */
     fun askPasskey(done: (Boolean) -> Unit)
     /** "Oops, this is not Ramanar." */
     fun sayOops(done: () -> Unit)
-    /** After a right passkey, this voice is the conversation's voice. */
-    fun adopt(pcm: ByteArray)
 }
 
 const val BLOCKED = "Not done: the voice was not recognised."
@@ -191,10 +189,10 @@ class Conversation(
         held += event
         val audio = utterance.toByteArray()
         val first = !verified
-        guard!!.check(audio, first) { ok -> onVerdict(ok, first, audio) }
+        guard!!.check(audio, first) { ok -> onVerdict(ok, first) }
     }
 
-    private fun onVerdict(ok: Boolean, first: Boolean, audio: ByteArray) {
+    private fun onVerdict(ok: Boolean, first: Boolean) {
         if (ended) return
         when {
             ok -> {
@@ -206,9 +204,10 @@ class Conversation(
                 guard!!.askPasskey { right ->
                     if (ended) return@askPasskey
                     if (right) {
+                        // The passkey allows that one request only (owner's choice B): later sentences must
+                        // still be the owner's voice, so someone else talking on gets "Oops".
                         verified = true
-                        guard!!.adopt(audio)
-                        release()  // the answer to what they asked goes ahead
+                        release()
                     } else refuse()
                 }
             }

@@ -35,18 +35,10 @@ class VoiceLockTest {
 
     @Test
     fun ownerAndOthers() {
-        val voices = mapOf(
-            "owner" to vec(0.9, 0.436), "other" to vec(0.2, 0.98), "start" to vec(0.2, 0.98),
-        )
+        val voices = mapOf("owner" to vec(0.9, 0.436), "other" to vec(0.2, 0.98))
         val lock = VoiceLock({ voices.getValue(String(it)) }, { vec(1.0, 0.0) }, threshold = 0.8)
         assertTrue(lock.isOwner("owner".toByteArray()))
         assertFalse(lock.isOwner("other".toByteArray()))
-        // After a right passkey, that voice is this conversation's voice.
-        lock.startSession("start".toByteArray())
-        assertTrue(lock.sameSpeaker("other".toByteArray()))
-        lock.endSession()
-        assertFalse(lock.sameSpeaker("other".toByteArray()))
-        assertTrue(lock.sameSpeaker("owner".toByteArray()))  // the owner is always welcome
     }
 
     @Test

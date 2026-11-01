@@ -18,11 +18,9 @@ class VoiceRulesTest {
         val checks = mutableListOf<Boolean>()  // "first" flag of each check
         var askedPasskey = 0
         var oops = 0
-        val adopted = mutableListOf<ByteArray>()
         override fun check(pcm: ByteArray, first: Boolean, verdict: (Boolean) -> Unit) { checks += first; verdict(owner) }
         override fun askPasskey(done: (Boolean) -> Unit) { askedPasskey++; done(passkeyRight) }
         override fun sayOops(done: () -> Unit) { oops++; done() }
-        override fun adopt(pcm: ByteArray) { adopted += pcm }
     }
 
     private class FakePlayer : Player {
@@ -61,15 +59,33 @@ class VoiceRulesTest {
     }
 
     @Test
-    fun anotherVoiceAtTheStartTypesThePasskeyAndThenGoesAhead() {
+    fun anotherVoiceAtTheStartTypesThePasskeyForThatOneRequestOnly() {
+        // Owner's choice B (1 Nov, real log: his father typed the passkey and then kept talking).
         val guard = FakeGuard(owner = false, passkeyRight = true)
         val c = talk(guard)
         c.say("open youtube")
         c.answer(Event.ToolCall("1", "open_app", JSONObject()), Event.Audio(byteArrayOf(1)), Event.TurnComplete)
         assertEquals(1, guard.askedPasskey)
         assertEquals(listOf("open_app"), ran)  // what they asked happens after the right passkey
-        assertEquals(1, guard.adopted.size)
         assertTrue(outcomes.isEmpty())
+        c.say("now play a song")  // the same non-owner voice asks something else
+        c.answer(Event.ToolCall("2", "play_youtube", JSONObject()), Event.Audio(byteArrayOf(2)))
+        assertEquals(1, guard.oops)
+        assertEquals(listOf(Outcome.INTRUDER), outcomes)
+        assertEquals(listOf("open_app"), ran)
+        assertEquals(listOf(true, false), guard.checks)
+    }
+
+    @Test
+    fun aGuestCanStillAnswerYesToFinishTheirOneRequest() {
+        val guard = FakeGuard(owner = false, passkeyRight = true)
+        val c = talk(guard)
+        c.say("send a whatsapp to amma")
+        c.answer(Event.Audio(byteArrayOf(1)), Event.TurnComplete)
+        c.say("yes", tenths = 6)
+        c.answer(Event.Audio(byteArrayOf(2)), Event.TurnComplete)
+        assertTrue(outcomes.isEmpty())
+        assertEquals(1, guard.checks.size)
     }
 
     @Test

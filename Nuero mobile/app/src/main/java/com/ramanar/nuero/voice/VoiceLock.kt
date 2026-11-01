@@ -38,15 +38,13 @@ object VoiceMath {
     }
 }
 
-/** Who is speaking: the owner (against the voiceprint), or the same person as earlier in this conversation. */
+/** Is it the owner speaking? Always against the owner's voiceprint (owner's choice B, 1 Nov). */
 class VoiceLock(
     private val embed: (ByteArray) -> DoubleArray,
     private val voiceprint: () -> DoubleArray?,
     private val log: (String) -> Unit = {},
     private val threshold: Double = VoiceMath.THRESHOLD,
 ) {
-    private var session: DoubleArray? = null
-
     private fun ownerScore(voice: DoubleArray): Double = voiceprint()?.let { VoiceMath.score(voice, it) } ?: 0.0
 
     fun isOwner(pcm: ByteArray): Boolean {
@@ -54,23 +52,6 @@ class VoiceLock(
         val score = ownerScore(voice)
         log("Voice match score %.2f".format(score))
         return score >= threshold
-    }
-
-    fun startSession(pcm: ByteArray) {
-        session = runCatching { embed(pcm) }.getOrNull()
-    }
-
-    fun endSession() {
-        session = null
-    }
-
-    /** Mid-conversation: the voice that was let in at the start, or the owner. */
-    fun sameSpeaker(pcm: ByteArray): Boolean {
-        val voice = runCatching { embed(pcm) }.getOrElse { log("Voice check failed"); return true }  // can't judge: don't throw out
-        val owner = ownerScore(voice)
-        val same = session?.let { VoiceMath.score(voice, it) } ?: 0.0
-        log("Conversation voice score %.2f, owner voice %.2f".format(same, owner))
-        return owner >= threshold || same >= threshold
     }
 }
 

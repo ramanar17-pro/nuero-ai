@@ -96,9 +96,10 @@ class Session(
 
     /** Nuero's voice rules on the phone: checks run on [voiceWork], answers come back on [work]. */
     private inner class Guard(private val lock: VoiceLock, private val passkey: Passkey) : VoiceGuard {
+        // Always against the owner's voice: only the owner keeps a conversation going (owner's choice B).
         override fun check(pcm: ByteArray, first: Boolean, verdict: (Boolean) -> Unit) = voiceWork.execute {
-            val ok = if (first) lock.isOwner(pcm) else lock.sameSpeaker(pcm)
-            if (first && ok) lock.startSession(pcm)
+            if (!first) NueroLog.info("Mid-conversation voice check")
+            val ok = lock.isOwner(pcm)
             post { verdict(ok) }
         }
 
@@ -128,8 +129,6 @@ class Session(
             say("oops")
             post { done() }
         }
-
-        override fun adopt(pcm: ByteArray) = voiceWork.execute { lock.startSession(pcm) }
 
         private fun say(name: String) {
             val pcm = clip(name) ?: return
