@@ -109,21 +109,21 @@ class Pipeline:
     def _handle(self, wake_audio: bytes, target) -> None:
         if self._live_factory is None:
             return self._handle_classic(wake_audio, target)
+        # Every "Hey Nuero" and every longer sentence is checked against the owner's voice: no "voice that
+        # started the conversation" is kept (owner's choice B, 1 Nov), so with no session voice the lock's
+        # same_speaker is the owner check.
         if self._clock() < self._session_until:
-            # Every "Hey Nuero" is checked: within a session, against the voice verified earlier.
             owner = self._lock.same_speaker(wake_audio)
             if not owner:
                 log.info("Wake voice differs from this session's voice: passkey needed")
                 self._session_until = 0.0
         else:
             owner = self._lock.is_owner(wake_audio)
-            if owner:
-                self._lock.start_session(wake_audio)  # later speech is compared with this voice
         if not owner and self._ask_passkey is not None:
             if not self._typed_passkey_ok():
                 self._turn_off()
                 return
-            self._lock.start_session(wake_audio)  # the voice that typed it is this conversation's voice
+            # The passkey allows this one request; anyone but the owner talking on gets "Oops".
             self._session_until = self._clock() + SESSION_IDLE_SECONDS
             owner = True
         # Live asks for the passkey itself (same voice) when the wake voice isn't recognised, or when a
@@ -132,7 +132,7 @@ class Pipeline:
         typed = self._ask_passkey is not None  # the passkey is typed in the bar, never said out loud
         outcome = conversation.run(
             wake_audio, verify=None if typed else self._lock.try_passkey, start_verified=owner,
-            speaker_check=self._lock.same_speaker, adopt_voice=self._lock.start_session,
+            speaker_check=self._lock.same_speaker, adopt_voice=None if typed else self._lock.start_session,
             typed_check=None,  # owner's rule: mid-conversation another voice gets "Oops" and turn off
         )
         log.info("Live conversation ended: %s", outcome)

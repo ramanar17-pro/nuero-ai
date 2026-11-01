@@ -211,14 +211,15 @@ def test_every_hey_nuero_is_voice_checked_even_within_a_session():
     assert live.starts_verified == [True, False]  # second time: not trusted, passkey needed
 
 
-def test_owner_voice_at_wake_becomes_the_conversation_voice():
+def test_mid_conversation_is_always_checked_against_the_owner():
+    # Owner's choice B (1 Nov): no "voice that started the conversation"; only the owner keeps it going.
     lock = FakeLock(owner=True)
     live = FakeLive()
-    pipeline, parts = build(lock=lock, live=live)
+    pipeline, parts = build_typed(lock, [], live=live)  # the real setup: passkey typed in the bar
     pipeline.run_once()
-    assert lock.sessions == [b"wake-audio"]
-    assert live.speaker_checks[0] == lock.same_speaker
-    assert live.adopters[0] == lock.start_session
+    assert not hasattr(lock, "sessions")
+    assert live.speaker_checks[0] == lock.same_speaker  # with no conversation voice, that's the owner check
+    assert live.adopters[0] is None
 
 
 def test_turn_off_and_intruder_forget_the_conversation_voice():
@@ -525,7 +526,7 @@ def test_unknown_voice_is_asked_to_type_the_passkey():
     pipeline.run_once()
     assert parts.lines == [WRITE_PASSKEY]  # "Write the passkey below."
     assert live.starts_verified == [True]  # right passkey: the conversation goes ahead
-    assert lock.sessions == [b"wake-audio"]  # and this voice is the conversation's voice
+    assert not hasattr(lock, "sessions")  # the passkey allows this one request, not the voice
 
 
 def test_wrong_typed_passkey_can_be_tried_again():
