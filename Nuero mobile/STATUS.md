@@ -4,7 +4,7 @@
 - ✅ Step 1: talks to you in Tamil and English
 - ✅ Step 2: phone actions (apps, YouTube, WhatsApp, email, calls with SIM choice, volume, torch, alarms)
 - ✅ Step 3: voice lock and passkey
-- ⬜ Step 4: memory and reminders
+- ✅ Step 4: memory and reminders
 - ⬜ Step 4b: Nuero Health (food scan; spec and plan written)
 - ⬜ Step 5: hands-free "Hey Nuero"
 - ⬜ Step 6: polish
