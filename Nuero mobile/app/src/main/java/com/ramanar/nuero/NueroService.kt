@@ -58,6 +58,7 @@ class NueroService : Service() {
                 Nuero.state.value = state
                 if (state is UiState.Idle || state is UiState.Problem) {
                     session = null
+                    Nuero.scanning.value = false  // the scanner needs a conversation to send pictures to
                     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }

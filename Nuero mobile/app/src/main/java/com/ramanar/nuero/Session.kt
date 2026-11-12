@@ -188,12 +188,14 @@ class Session(
     private fun startMic() {
         if (finished || mic != null) return
         mic = Mic(onChunk = { pcm -> post { talk?.onMic(pcm) } }, onLevel = onLevel).also { it.start() }
+        Nuero.sendFrame = { jpeg -> post { if (!finished) socket?.send(LiveProtocol.video(jpeg)) } }  // food scanner
         onState(UiState.Listening)
     }
 
     private fun finish(how: String, problem: String?) {
         if (finished) return
         finished = true
+        Nuero.sendFrame = null
         mic?.stop()
         if (how == Outcome.TURN_OFF.name.lowercase()) speaker?.waitDone(10_000)  // let "Bye, sir" finish
         PasskeyPrompt.close()

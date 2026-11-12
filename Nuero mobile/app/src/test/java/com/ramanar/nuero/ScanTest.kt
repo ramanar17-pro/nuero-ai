@@ -1,0 +1,55 @@
+package com.ramanar.nuero
+
+import com.ramanar.nuero.actions.Tools
+import com.ramanar.nuero.health.FrameGate
+import com.ramanar.nuero.health.ScanFrames
+import com.ramanar.nuero.live.LiveProtocol
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class ScanTest {
+    @Test
+    fun aPictureGoesToLiveAsRealtimeVideo() {
+        // The exact shape the real Live API accepted from the laptop on 12 Nov (it named the apple on the plate).
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
+        val video = JSONObject(LiveProtocol.video(jpeg)).getJSONObject("realtimeInput").getJSONObject("video")
+        assertEquals("image/jpeg", video.getString("mimeType"))
+        assertEquals(jpeg.toList(), Base64.getDecoder().decode(video.getString("data")).toList())
+    }
+
+    @Test
+    fun picturesAreShrunkToAbout640Pixels() {
+        assertEquals(640 to 480, ScanFrames.fitWithin(1280, 960))
+        assertEquals(360 to 640, ScanFrames.fitWithin(720, 1280))  // portrait
+        assertEquals(400 to 300, ScanFrames.fitWithin(400, 300))  // already small: never enlarged
+    }
+
+    @Test
+    fun onePictureASecond() {
+        var now = 0L
+        val gate = FrameGate(1000) { now }
+        assertTrue(gate.ready())
+        now = 500
+        assertFalse(gate.ready())
+        now = 999
+        assertFalse(gate.ready())
+        now = 1000
+        assertTrue(gate.ready())
+        now = 1100
+        assertFalse(gate.ready())
+    }
+
+    @Test
+    fun scanFoodIsAPhoneActionWithItsPhrases() {
+        val scan = Tools.phone.first { it.name == "scan_food" }
+        for (phrase in listOf("see my food", "is this healthy?", "en saapadu paaru")) {
+            assertTrue(phrase, scan.description.contains(phrase))
+        }
+        assertTrue(Tools.PHONE_RULES.contains("call scan_food"))
+        assertTrue(Tools.PHONE_RULES.contains("Hold it a little closer, sir."))
+    }
+}

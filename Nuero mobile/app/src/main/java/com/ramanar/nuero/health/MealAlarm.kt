@@ -27,6 +27,11 @@ import java.time.ZoneId
 
 /** Meal-time alarms: one exact alarm for the next meal, the same clock as Step 4's reminders. */
 object MealAlarm {
+    /** Opens Nuero with the food scanner (meal alarm and notification tap). */
+    const val SCAN = "com.ramanar.nuero.SCAN"
+
+    fun scanIntent(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(SCAN, true)
+
     private fun alarmIntent(context: Context) = PendingIntent.getBroadcast(context, 8,
         Intent(context, MealReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
@@ -102,6 +107,10 @@ class MealService : Service() {
                     Nuero.state.value = UiState.Idle
                 }
                 NueroLog.info("Meal reminder said: ${meal.name}")
+                // Then the scanner opens and a conversation starts, so the owner can show the plate and talk.
+                if (android.provider.Settings.canDrawOverlays(this)) runCatching {
+                    startActivity(MealAlarm.scanIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
             MealAlarm.schedule(this)
         } catch (e: Exception) {
@@ -117,7 +126,8 @@ class MealService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel("meals", "Nuero meal times", NotificationManager.IMPORTANCE_HIGH))
         }
-        val open = PendingIntent.getActivity(this, 9, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 9, MealAlarm.scanIntent(this),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, "meals")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle(title)

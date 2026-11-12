@@ -56,6 +56,9 @@ object Tools {
             mapOf("text" to str("What to remind them about, e.g. 'write the test'."),
                 "when" to str("Local date and time, ISO format, e.g. 2026-10-26T07:00.")), listOf("text", "when")),
         Tool("recall_memory", "Read back the notes and upcoming reminders Nuero is remembering."),
+        Tool("scan_food", "Open Nuero Health's food scanner, so you can see the owner's food through the camera. " +
+            "For 'see my food', 'scan my food', 'check my food', 'is this healthy?', 'look at what I'm eating', " +
+            "'en saapadu paaru', 'idhu healthy-aa?'."),
     )
 
     /** Extra instructions for the phone, after the shared brain. */
@@ -65,7 +68,11 @@ object Tools {
         "If prepare_call asks which SIM, ask the owner 'SIM 1 or SIM 2?' and call prepare_call again with their answer. " +
         "Never send messages to more than one person at a time. " +
         "To remember something call remember_note; for 'remind me ...' call set_reminder with the exact local time " +
-        "worked out from now; 'what do you remember' calls recall_memory."
+        "worked out from now; 'what do you remember' calls recall_memory. " +
+        "For 'see my food' or 'is this healthy?' call scan_food. While the scanner is open, pictures of the owner's " +
+        "food arrive about once a second: say briefly what food you see, naming Indian and Tamil dishes properly " +
+        "(idli, dosa, pongal, sambar, rasam, kootu, poriyal, biryani, parotta). If it isn't clear, say " +
+        "'Hold it a little closer, sir.'"
 
     fun args(json: JSONObject, name: String) = json.optString(name, "").trim()
 }

@@ -10,4 +10,8 @@ object Nuero {
     /** Android permissions an action needs; the screen shows the "Allow" pop-up. */
     val permissionRequests = MutableSharedFlow<Array<String>>(extraBufferCapacity = 4)
     @Volatile var screenVisible = false
+    /** Nuero Health's food scanner is on screen. */
+    val scanning = MutableStateFlow(false)
+    /** Sends one JPEG to the running conversation; null when there is none (set by Session). */
+    @Volatile var sendFrame: ((ByteArray) -> Unit)? = null
 }

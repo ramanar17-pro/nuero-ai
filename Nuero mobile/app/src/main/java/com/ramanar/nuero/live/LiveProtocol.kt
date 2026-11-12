@@ -58,6 +58,11 @@ object LiveProtocol {
         .put("data", Base64.getEncoder().encodeToString(pcm))
         .put("mimeType", "audio/pcm;rate=16000"))).toString()
 
+    /** One camera picture (Nuero Health's scanner), checked against the real Live API from the laptop, 12 Nov. */
+    fun video(jpeg: ByteArray): String = JSONObject().put("realtimeInput", JSONObject().put("video", JSONObject()
+        .put("data", Base64.getEncoder().encodeToString(jpeg))
+        .put("mimeType", "image/jpeg"))).toString()
+
     /** A typed instruction, e.g. the sentence a reminder should say (checked against the real Live API, 28 Oct). */
     fun text(words: String): String = JSONObject().put("realtimeInput", JSONObject().put("text", words)).toString()
 

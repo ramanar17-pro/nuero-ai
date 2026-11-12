@@ -59,7 +59,23 @@ class AndroidPhone(
             ?: "My memory isn't set up.")
         "set_reminder" -> ToolResult(setReminder(Tools.args(args, "text"), Tools.args(args, "when")))
         "recall_memory" -> ToolResult(memory?.summary() ?: "My memory isn't set up.")
+        "scan_food" -> ToolResult(scanFood())
         else -> ToolResult("Sorry, I can't do that on the phone yet.")
+    }
+
+    // ---------- Nuero Health ----------
+
+    private fun scanFood(): String {
+        if (!com.ramanar.nuero.settings.Settings(context).mealsSetUp) {
+            return "Nuero Health is switched off. The owner can turn it on from the 'Nuero Health' link on Nuero's screen."
+        }
+        Nuero.scanning.value = true
+        if (!Nuero.screenVisible && Settings.canDrawOverlays(context)) runCatching {
+            context.startActivity(Intent(context, com.ramanar.nuero.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        NueroLog.info("Food scanner opened by voice")
+        return "The food scanner is open. Pictures of the owner's food will arrive about once a second; " +
+            "say briefly what food you see."
     }
 
     // ---------- memory ----------

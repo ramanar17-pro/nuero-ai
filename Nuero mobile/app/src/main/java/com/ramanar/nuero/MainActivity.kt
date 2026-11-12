@@ -56,6 +56,8 @@ import com.ramanar.nuero.access.NueroAccess
 import com.ramanar.nuero.actions.AndroidPhone
 import com.ramanar.nuero.health.MealAlarm
 import com.ramanar.nuero.health.MealSetupScreen
+import com.ramanar.nuero.health.ScanScreen
+import androidx.compose.foundation.layout.Box
 import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.voice.VoiceEngine
 import com.ramanar.nuero.settings.Settings as NueroSettings
@@ -98,10 +100,37 @@ class MainActivity : ComponentActivity() {
                     "voice" -> VoiceSetupScreen(onDone = { stage.value = nextStage() },
                         onSkip = if (VoiceEngine.hasVoiceprint) ({ stage.value = nextStage() }) else null)
                     "meals" -> MealSetupScreen(settings) { stage.value = "talk" }
-                    else -> TalkScreen(version)
+                    else -> Box {
+                        TalkScreen(version)
+                        if (Nuero.scanning.collectAsState().value) {
+                            ScanScreen(this@MainActivity, listening = state.collectAsState().value.let {
+                                it !is UiState.Idle && it !is UiState.Problem },
+                                onTalk = { openScanner() }, onClose = { Nuero.scanning.value = false })
+                        }
+                    }
                 }
             }
         }
+        handleScan(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleScan(intent)
+    }
+
+    /** The meal alarm or its notification asked for the food scanner. */
+    private fun handleScan(intent: Intent?) {
+        if (intent?.getBooleanExtra(MealAlarm.SCAN, false) != true) return
+        intent.removeExtra(MealAlarm.SCAN)
+        if (settings.mealsSetUp && stage.value == "talk") openScanner()
+    }
+
+    /** Shows the scanner and makes sure a conversation is running, so the pictures reach Gemini. */
+    private fun openScanner() {
+        Nuero.scanning.value = true
+        NueroLog.info("Food scanner opened")
+        if (!talking && has(Manifest.permission.RECORD_AUDIO)) startTalking()
     }
 
     private fun startTalking() {
