@@ -192,8 +192,12 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
     check_python()
     if args.voice or args.passkey:
-        enroll_voice() if args.voice else choose_passkey()
-        input("\nDone. Press Enter to close this window.")
+        try:
+            enroll_voice() if args.voice else choose_passkey()
+            print("\nDone.")
+        except SystemExit as stop:  # keep the tray's window open so the message can be read
+            print(f"\n{stop}" if isinstance(stop.code, str) else "\nStopped.")
+        input("Press Enter to close this window.")
         return
     install_requirements()
     download_vosk()

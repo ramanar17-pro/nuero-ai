@@ -67,6 +67,21 @@ def test_wrong_current_passkey_changes_nothing(monkeypatch, tmp_path):
     assert check_passkey("Old#Key1", path)
 
 
+def test_window_from_tray_stays_open_after_wrong_passkey(monkeypatch, tmp_path, capsys):
+    from nuero.voicelock import save_typed_passkey
+
+    path = tmp_path / "passkey.json"
+    save_typed_passkey("Old#Key1", path)
+    monkeypatch.setattr(install, "PASSKEY", path)
+    monkeypatch.setattr(install, "check_python", lambda: None)
+    typing(monkeypatch, ["guess"])
+    pauses = []
+    monkeypatch.setattr("builtins.input", lambda prompt="": pauses.append(prompt) or "")
+    install.main(["--passkey"])
+    assert "not the current passkey" in capsys.readouterr().out
+    assert len(pauses) == 1
+
+
 def test_voice_models_are_downloaded_once(tmp_path):
     from nuero.voicelock import SPEAKER_MODELS
 
