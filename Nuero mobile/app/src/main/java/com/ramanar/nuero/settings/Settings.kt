@@ -49,7 +49,7 @@ class Settings(context: Context) {
         get() = MealTimes.decode(prefs.getString("meal_times", null))
         set(value) = prefs.edit().putString("meal_times", MealTimes.encode(value)).apply()
 
-    /** True once the owner has saved the "When do you eat?" screen; no meal alarms before that. */
+    /** Nuero Health switched on by the owner (off by default); no meal alarms while off. */
     var mealsSetUp: Boolean
         get() = prefs.getBoolean("meals_set_up", false)
         set(value) = prefs.edit().putBoolean("meals_set_up", value).apply()

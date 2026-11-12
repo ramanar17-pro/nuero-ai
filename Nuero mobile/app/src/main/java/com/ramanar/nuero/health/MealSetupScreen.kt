@@ -37,9 +37,10 @@ import java.time.LocalTime
 private val Grey = Color(0xFF9999BB)
 private val Picked = Color(0xFF8AE6FF)
 
-/** "When do you eat?": shown once after voice setup, and again from "Meal times" on the main screen. */
+/** Nuero Health's "When do you eat?", opened only from the small "Nuero Health" link on the main screen. */
 @Composable
 fun MealSetupScreen(settings: Settings, onDone: () -> Unit) {
+    var healthOn by remember { mutableStateOf(settings.mealsSetUp) }
     val context = LocalContext.current
     var meals by remember { mutableStateOf(settings.mealTimes) }
     var foodType by remember { mutableStateOf(settings.foodType) }
@@ -54,7 +55,15 @@ fun MealSetupScreen(settings: Settings, onDone: () -> Unit) {
         modifier = Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(24.dp),
     ) {
         Spacer(Modifier.height(24.dp))
-        Text("When do you eat?", color = Color.White, fontSize = 26.sp)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Nuero Health", color = Color.White, fontSize = 26.sp, modifier = Modifier.weight(1f))
+            Switch(checked = healthOn, onCheckedChange = { healthOn = it })
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(if (healthOn) "On: Nuero asks about your food at meal times." else "Off: no meal reminders.",
+            color = Grey, fontSize = 14.sp)
+        Spacer(Modifier.height(16.dp))
+        Text("When do you eat?", color = Color.White, fontSize = 20.sp)
         Spacer(Modifier.height(6.dp))
         Text("At these times Nuero asks what you're eating. Tap a time to change it.", color = Grey, fontSize = 14.sp)
         Spacer(Modifier.height(12.dp))
@@ -100,9 +109,9 @@ fun MealSetupScreen(settings: Settings, onDone: () -> Unit) {
                 settings.foodType = foodType
                 settings.allergies = allergies
                 settings.goal = goal
-                settings.mealsSetUp = true
+                settings.mealsSetUp = healthOn
                 runCatching { MealAlarm.schedule(context) }
-                NueroLog.info("Meal times saved: ${MealTimes.encode(meals)}")
+                NueroLog.info("Nuero Health ${if (healthOn) "on" else "off"}; meal times: ${MealTimes.encode(meals)}")
                 onDone()
             },
             modifier = Modifier.fillMaxWidth(),

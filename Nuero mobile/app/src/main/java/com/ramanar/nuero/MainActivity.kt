@@ -69,12 +69,11 @@ class MainActivity : ComponentActivity() {
     private val checks = MutableStateFlow(0)  // bumped when the owner comes back from a settings screen
     private val stage = MutableStateFlow("talk")
 
-    /** First-time setup in order: Gemini key, passkey, voice, meal times; then the drop. */
+    /** First-time setup in order: Gemini key, passkey, voice; then the drop. Health is opened only from its link. */
     private fun nextStage() = when {
         !settings.isSetUp -> "setup"
         settings.passkeyHash == null -> "passkey"
         !VoiceEngine.hasVoiceprint -> "voice"
-        !settings.mealsSetUp -> "meals"
         else -> "talk"
     }
 
@@ -213,7 +212,7 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.padding(8.dp).clickable { shareLog() })
             Text("Re-record my voice", color = Color(0xFF7777AA), fontSize = 13.sp,
                 modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "voice" })
-            Text("Meal times", color = Color(0xFF7777AA), fontSize = 13.sp,
+            Text("Nuero Health", color = Color(0xFF7777AA), fontSize = 13.sp,
                 modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "meals" })
         }
     }
