@@ -48,6 +48,7 @@ class Session(
     private val passkey: Passkey? = null,  // with a voiceprint: the owner's voice rules apply
     private val clip: (String) -> ByteArray? = { null },  // Nuero's own recorded sentences ("oops", ...)
     private val showScreen: () -> Unit = {},  // the passkey bar is on Nuero's screen
+    private val healthRules: String? = null,  // Nuero Health on: its rubric and actions are added
 ) {
     // Voice checks take a moment; they run here so the mic and the network keep flowing.
     private val voiceWork = Executors.newSingleThreadExecutor { Thread(it, "nuero-voice") }
@@ -152,8 +153,9 @@ class Session(
 
     private inner class Listener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            val prompt = brain.phonePrompt(ownerName, LocalDateTime.now()) + " " + Tools.PHONE_RULES
-            webSocket.send(LiveProtocol.setup(prompt, Tools.phone))
+            val prompt = brain.phonePrompt(ownerName, LocalDateTime.now()) + " " + Tools.PHONE_RULES +
+                (healthRules?.let { " $it" } ?: "")
+            webSocket.send(LiveProtocol.setup(prompt, Tools.phone + if (healthRules != null) Tools.health else emptyList()))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = handle(text)

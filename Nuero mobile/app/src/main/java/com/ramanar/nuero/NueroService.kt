@@ -69,6 +69,9 @@ class NueroService : Service() {
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
             clip = { name -> runCatching { assets.open("voice/$name.pcm").readBytes() }.getOrNull() },
+            healthRules = if (settings.mealsSetUp) {
+                com.ramanar.nuero.actions.Tools.healthRules(settings.foodType, settings.allergies, settings.goal)
+            } else null,
         ).also { it.start() }
     }
 

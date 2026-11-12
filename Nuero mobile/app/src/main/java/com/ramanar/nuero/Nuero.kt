@@ -14,4 +14,6 @@ object Nuero {
     val scanning = MutableStateFlow(false)
     /** Sends one JPEG to the running conversation; null when there is none (set by Session). */
     @Volatile var sendFrame: ((ByteArray) -> Unit)? = null
+    /** The latest meal Gemini judged, shown as the result card; null when the card is closed. */
+    val mealReport = MutableStateFlow<com.ramanar.nuero.health.MealReport?>(null)
 }

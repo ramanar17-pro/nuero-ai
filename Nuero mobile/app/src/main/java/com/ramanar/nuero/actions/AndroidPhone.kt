@@ -60,6 +60,7 @@ class AndroidPhone(
         "set_reminder" -> ToolResult(setReminder(Tools.args(args, "text"), Tools.args(args, "when")))
         "recall_memory" -> ToolResult(memory?.summary() ?: "My memory isn't set up.")
         "scan_food" -> ToolResult(scanFood())
+        "report_meal" -> ToolResult(reportMeal(args))
         else -> ToolResult("Sorry, I can't do that on the phone yet.")
     }
 
@@ -74,8 +75,20 @@ class AndroidPhone(
             context.startActivity(Intent(context, com.ramanar.nuero.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         NueroLog.info("Food scanner opened by voice")
-        return "The food scanner is open. Pictures of the owner's food will arrive about once a second; " +
-            "say briefly what food you see."
+        Thread.sleep(4000)  // the camera starts and the first pictures reach Gemini before it answers
+        return "The food scanner is open and pictures are arriving. If you can see food in the latest picture, " +
+            "call report_meal now; otherwise ask the owner to show the plate."
+    }
+
+    private fun reportMeal(args: JSONObject): String = when (val result = com.ramanar.nuero.health.MealReports.parse(args)) {
+        is com.ramanar.nuero.health.ReportResult.Problem -> result.say
+        is com.ramanar.nuero.health.ReportResult.Ok -> {
+            Nuero.scanning.value = false  // the camera closes and the result card appears
+            Nuero.mealReport.value = result.report
+            NueroLog.info("Meal judged: ${result.report.healthPercent}% (${result.report.foods.size} foods)")
+            "Shown on the owner's screen. Now say it out loud, short: the foods, ${result.report.healthPercent} percent " +
+                "healthy, the good part and one change, then tomorrow's menu."
+        }
     }
 
     // ---------- memory ----------

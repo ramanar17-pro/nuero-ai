@@ -45,11 +45,12 @@ class ScanTest {
 
     @Test
     fun scanFoodIsAPhoneActionWithItsPhrases() {
-        val scan = Tools.phone.first { it.name == "scan_food" }
+        val scan = Tools.health.first { it.name == "scan_food" }
         for (phrase in listOf("see my food", "is this healthy?", "en saapadu paaru")) {
             assertTrue(phrase, scan.description.contains(phrase))
         }
-        assertTrue(Tools.PHONE_RULES.contains("call scan_food"))
-        assertTrue(Tools.PHONE_RULES.contains("Hold it a little closer, sir."))
+        val rules = Tools.healthRules("", "", "")
+        assertTrue(rules.contains("call scan_food"))
+        assertTrue(rules.contains("Hold it a little closer, sir."))
     }
 }

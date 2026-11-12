@@ -56,9 +56,6 @@ object Tools {
             mapOf("text" to str("What to remind them about, e.g. 'write the test'."),
                 "when" to str("Local date and time, ISO format, e.g. 2026-10-26T07:00.")), listOf("text", "when")),
         Tool("recall_memory", "Read back the notes and upcoming reminders Nuero is remembering."),
-        Tool("scan_food", "Open Nuero Health's food scanner, so you can see the owner's food through the camera. " +
-            "For 'see my food', 'scan my food', 'check my food', 'is this healthy?', 'look at what I'm eating', " +
-            "'en saapadu paaru', 'idhu healthy-aa?'."),
     )
 
     /** Extra instructions for the phone, after the shared brain. */
@@ -68,11 +65,52 @@ object Tools {
         "If prepare_call asks which SIM, ask the owner 'SIM 1 or SIM 2?' and call prepare_call again with their answer. " +
         "Never send messages to more than one person at a time. " +
         "To remember something call remember_note; for 'remind me ...' call set_reminder with the exact local time " +
-        "worked out from now; 'what do you remember' calls recall_memory. " +
-        "For 'see my food' or 'is this healthy?' call scan_food. While the scanner is open, pictures of the owner's " +
-        "food arrive about once a second: say briefly what food you see, naming Indian and Tamil dishes properly " +
-        "(idli, dosa, pongal, sambar, rasam, kootu, poriyal, biryani, parotta). If it isn't clear, say " +
-        "'Hold it a little closer, sir.'"
+        "worked out from now; 'what do you remember' calls recall_memory."
+
+    /** Nuero Health's actions: offered to Gemini only while the owner has Health switched on. */
+    val health: List<Tool> = listOf(
+        Tool("scan_food", "Open Nuero Health's food scanner, so you can see the owner's food through the camera. " +
+            "For 'see my food', 'scan my food', 'check my food', 'is this healthy?', 'look at what I'm eating', " +
+            "'en saapadu paaru', 'idhu healthy-aa?'."),
+        Tool("report_meal", "Report the meal you see in the scanner pictures: it's shown on the owner's screen. " +
+            "Call it as soon as you can see the food clearly.",
+            mapOf(
+                "foods" to str("Foods with portion guesses, separated by commas, e.g. '2 idli, sambar (1 bowl), coconut chutney'."),
+                "health_percent" to int("0 to 100, scored with the fixed rubric in your instructions."),
+                "good" to str("What's healthy about it, one short sentence."),
+                "improve" to str("What to change, one short sentence."),
+                "calories" to int("Rough estimate for the whole plate."),
+                "tomorrow" to str("Tomorrow's menu, one short list per meal: 'Breakfast: 2 ragi dosa + 1 cup sambar; " +
+                    "Lunch: brown rice, dal and salad; Dinner: 2 chapati with paneer'."),
+            ),
+            listOf("foods", "health_percent", "tomorrow")),
+    )
+
+    private const val HEALTH_RULES = "Nuero Health: for 'see my food', 'scan my food' or 'is this healthy?' call scan_food. " +
+        "While the scanner is open, pictures of the owner's food arrive about once a second. As soon as you can see " +
+        "the food clearly, call report_meal (don't wait to be asked); if it isn't clear, say 'Hold it a little closer, sir.' " +
+        "Name Indian and Tamil dishes properly: idli, dosa, pongal, sambar, rasam, kootu, poriyal, biryani, parotta. " +
+        "Score health_percent with this fixed rubric so scores stay steady from day to day: more vegetables, fruit and " +
+        "fibre is better; more protein (dal, eggs, paneer, fish, chicken, sprouts) is better; whole grains (millets, ragi, " +
+        "brown rice, chapati) score better than refined ones (maida, large amounts of white rice); deep-fried food, sugar, " +
+        "sweets, bakery items and sugary drinks lower it; compare the portion with a normal plate. " +
+        "Tomorrow's menu: one short list per meal with simple portions, foods easy to get at home in Tamil Nadu, filling " +
+        "today's gaps (no vegetables today, more tomorrow; fried today, lighter tomorrow). " +
+        "After report_meal, say the result in one or two short sentences (the foods, the percent, the good part and one " +
+        "change), then tomorrow's menu briefly. If the owner says it's wrong, ask what it really was and call report_meal " +
+        "again. Scores are guidance, not medical advice."
+
+    /** The Health rules plus what the owner told Nuero in "About you" (empty parts left out). */
+    fun healthRules(foodType: String, allergies: String, goal: String): String {
+        val about = listOfNotNull(
+            foodType.takeIf { it.isNotBlank() }?.let { "Food type: $it." },
+            allergies.takeIf { it.isNotBlank() }?.let { "Avoid: $it." },
+            goal.takeIf { it.isNotBlank() }?.let {
+                "Goal: $it." + if (it == "control sugar") " Rice, sweets and sugary drinks count harder." else ""
+            },
+        )
+        return if (about.isEmpty()) HEALTH_RULES else HEALTH_RULES + " The owner: " + about.joinToString(" ")
+    }
 
     fun args(json: JSONObject, name: String) = json.optString(name, "").trim()
 }

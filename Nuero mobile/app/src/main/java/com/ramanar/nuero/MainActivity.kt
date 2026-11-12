@@ -57,6 +57,7 @@ import com.ramanar.nuero.actions.AndroidPhone
 import com.ramanar.nuero.health.MealAlarm
 import com.ramanar.nuero.health.MealSetupScreen
 import com.ramanar.nuero.health.ScanScreen
+import com.ramanar.nuero.health.ResultCard
 import androidx.compose.foundation.layout.Box
 import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.voice.VoiceEngine
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var settings: NueroSettings
     private val checks = MutableStateFlow(0)  // bumped when the owner comes back from a settings screen
     private val stage = MutableStateFlow("talk")
+    private val wrongMeal = MutableStateFlow(false)  // "That's wrong" was tapped on the meal card
 
     /** First-time setup in order: Gemini key, passkey, voice; then the drop. Health is opened only from its link. */
     private fun nextStage() = when {
@@ -106,6 +108,23 @@ class MainActivity : ComponentActivity() {
                             ScanScreen(this@MainActivity, listening = state.collectAsState().value.let {
                                 it !is UiState.Idle && it !is UiState.Problem },
                                 onTalk = { openScanner() }, onClose = { Nuero.scanning.value = false })
+                        }
+                        Nuero.mealReport.collectAsState().value?.let { report ->
+                            LaunchedEffect(report) { wrongMeal.value = false }  // a new report replaces the old one
+                            ResultCard(report, wrong = wrongMeal.collectAsState().value,
+                                onDone = {
+                                    Nuero.mealReport.value = null
+                                    Nuero.scanning.value = false
+                                },
+                                onAgain = {
+                                    Nuero.mealReport.value = null
+                                    openScanner()
+                                },
+                                onWrong = {
+                                    // The card stays; the owner says what it was and Gemini calls report_meal again.
+                                    wrongMeal.value = true
+                                    if (!talking && has(Manifest.permission.RECORD_AUDIO)) startTalking()
+                                })
                         }
                     }
                 }
