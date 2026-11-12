@@ -1,7 +1,7 @@
 # Nuero Health: design spec
 
 - **Date:** 2026-11-01
-- **Status:** Draft, for the owner's approval
+- **Status:** Approved by the owner (2026-11-12); being built
 - **Owner:** Ramanar
 - **Part of:** Nuero for Android (phone only; the laptop never gets this)
 

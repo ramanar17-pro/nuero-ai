@@ -122,6 +122,7 @@ class ReminderReceiver : BroadcastReceiver() {
 class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Reminders.schedule(context)
+        runCatching { com.ramanar.nuero.health.MealAlarm.schedule(context) }  // Nuero Health's meal times too
         if (Reminders.memory(context).due().isNotEmpty()) Reminders.announceNow(context)
     }
 }

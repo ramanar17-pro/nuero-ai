@@ -3,6 +3,8 @@ package com.ramanar.nuero.settings
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.ramanar.nuero.health.Meal
+import com.ramanar.nuero.health.MealTimes
 
 /**
  * The owner's setup, kept only on the phone. The Gemini key is encrypted with a key held by
@@ -41,6 +43,35 @@ class Settings(context: Context) {
     var passkeyHash: String?
         get() = prefs.getString("passkey_hash", null)
         set(value) = prefs.edit().putString("passkey_hash", value).apply()
+
+    // Nuero Health (Step 4b): meal times and "About you", kept only on this phone.
+    var mealTimes: List<Meal>
+        get() = MealTimes.decode(prefs.getString("meal_times", null))
+        set(value) = prefs.edit().putString("meal_times", MealTimes.encode(value)).apply()
+
+    /** True once the owner has saved the "When do you eat?" screen; no meal alarms before that. */
+    var mealsSetUp: Boolean
+        get() = prefs.getBoolean("meals_set_up", false)
+        set(value) = prefs.edit().putBoolean("meals_set_up", value).apply()
+
+    /** vegetarian / eggetarian / non-vegetarian, or "" if not given. */
+    var foodType: String
+        get() = prefs.getString("food_type", "") ?: ""
+        set(value) = prefs.edit().putString("food_type", value).apply()
+
+    var allergies: String
+        get() = prefs.getString("allergies", "") ?: ""
+        set(value) = prefs.edit().putString("allergies", value.trim()).apply()
+
+    /** stay healthy / lose weight / gain weight / control sugar, or "" if not given. */
+    var goal: String
+        get() = prefs.getString("food_goal", "") ?: ""
+        set(value) = prefs.edit().putString("food_goal", value).apply()
+
+    /** The last meal reminder said (MealTimes.key), so one meal is never announced twice. */
+    var lastMealSaid: String
+        get() = prefs.getString("last_meal_said", "") ?: ""
+        set(value) = prefs.edit().putString("last_meal_said", value).commit().let { }
 
     private companion object {
         const val FILE = "nuero_settings"

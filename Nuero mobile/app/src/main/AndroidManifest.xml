@@ -73,6 +73,14 @@
 
         <receiver android:name=".memory.ReminderReceiver" android:exported="false" />
 
+        <!-- Nuero Health: "Sir, it's lunch time. What are you eating?" -->
+        <service
+            android:name=".health.MealService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver android:name=".health.MealReceiver" android:exported="false" />
+
         <receiver android:name=".memory.ReminderBootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

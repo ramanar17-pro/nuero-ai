@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.ramanar.nuero.access.NueroAccess
 import com.ramanar.nuero.actions.AndroidPhone
+import com.ramanar.nuero.health.MealAlarm
+import com.ramanar.nuero.health.MealSetupScreen
 import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.voice.VoiceEngine
 import com.ramanar.nuero.settings.Settings as NueroSettings
@@ -67,11 +69,12 @@ class MainActivity : ComponentActivity() {
     private val checks = MutableStateFlow(0)  // bumped when the owner comes back from a settings screen
     private val stage = MutableStateFlow("talk")
 
-    /** First-time setup in order: Gemini key, passkey, voice; then the drop. */
+    /** First-time setup in order: Gemini key, passkey, voice, meal times; then the drop. */
     private fun nextStage() = when {
         !settings.isSetUp -> "setup"
         settings.passkeyHash == null -> "passkey"
         !VoiceEngine.hasVoiceprint -> "voice"
+        !settings.mealsSetUp -> "meals"
         else -> "talk"
     }
 
@@ -81,6 +84,7 @@ class MainActivity : ComponentActivity() {
         VoiceEngine.init(this)
         settings = NueroSettings(this)
         runCatching { Reminders.schedule(this) }  // make sure the next reminder's alarm is armed
+        runCatching { MealAlarm.schedule(this) }  // and the next meal's
         stage.value = nextStage()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         setContent {
@@ -92,8 +96,9 @@ class MainActivity : ComponentActivity() {
                         NueroLog.info("Passkey set")
                         stage.value = nextStage()
                     }
-                    "voice" -> VoiceSetupScreen(onDone = { stage.value = "talk" },
-                        onSkip = if (VoiceEngine.hasVoiceprint) ({ stage.value = "talk" }) else null)
+                    "voice" -> VoiceSetupScreen(onDone = { stage.value = nextStage() },
+                        onSkip = if (VoiceEngine.hasVoiceprint) ({ stage.value = nextStage() }) else null)
+                    "meals" -> MealSetupScreen(settings) { stage.value = "talk" }
                     else -> TalkScreen(version)
                 }
             }
@@ -208,6 +213,8 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.padding(8.dp).clickable { shareLog() })
             Text("Re-record my voice", color = Color(0xFF7777AA), fontSize = 13.sp,
                 modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "voice" })
+            Text("Meal times", color = Color(0xFF7777AA), fontSize = 13.sp,
+                modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "meals" })
         }
     }
 
