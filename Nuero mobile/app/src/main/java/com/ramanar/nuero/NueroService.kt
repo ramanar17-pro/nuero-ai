@@ -70,7 +70,8 @@ class NueroService : Service() {
             },
             clip = { name -> runCatching { assets.open("voice/$name.pcm").readBytes() }.getOrNull() },
             healthRules = if (settings.mealsSetUp) {
-                com.ramanar.nuero.actions.Tools.healthRules(settings.foodType, settings.allergies, settings.goal)
+                com.ramanar.nuero.actions.Tools.healthRules(settings.foodType, settings.allergies, settings.goal,
+                    runCatching { com.ramanar.nuero.health.MealAlarm.log(this).forGemini() }.getOrDefault(""))
             } else null,
         ).also { it.start() }
     }

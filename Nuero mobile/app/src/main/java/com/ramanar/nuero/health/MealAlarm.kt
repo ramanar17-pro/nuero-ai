@@ -32,6 +32,13 @@ object MealAlarm {
 
     fun scanIntent(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(SCAN, true)
 
+    private var shared: MealLog? = null
+
+    /** One meal log for the whole app, in its own folder "nuero_health" (never cleared with memory). */
+    @Synchronized
+    fun log(context: Context): MealLog =
+        shared ?: MealLog(java.io.File(context.applicationContext.filesDir, "nuero_health")).also { shared = it }
+
     private fun alarmIntent(context: Context) = PendingIntent.getBroadcast(context, 8,
         Intent(context, MealReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
@@ -89,6 +96,9 @@ class MealService : Service() {
                 }
                 val meal = open.first
                 settings.lastMealSaid = MealTimes.key(meal, open.second)  // first, so a failure never repeats it
+                val log = MealAlarm.log(this)
+                log.announced(meal.name, open.second.toLocalDate())  // "not scanned" until a scan that day
+                val plan = log.planFor(meal.name, open.second.toLocalDate())
                 getSystemService(NotificationManager::class.java).notify(5, notification("Nuero", MealTimes.notice(meal)))
                 if (android.provider.Settings.canDrawOverlays(this)) runCatching {
                     startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -96,7 +106,7 @@ class MealService : Service() {
                 val speaker = Speaker(onLevel = { Nuero.level.value = it })
                 try {
                     Nuero.state.value = UiState.Speaking
-                    Reminders.voice(settings.apiKey, MealTimes.greeting(meal))?.let {
+                    Reminders.voice(settings.apiKey, MealTimes.greeting(meal, plan))?.let {
                         speaker.play(it)
                         Thread.sleep(300)
                         speaker.waitDone(20_000)

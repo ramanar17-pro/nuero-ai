@@ -81,7 +81,7 @@ class MealReportTest {
     @Test
     fun healthActionsAndRubricOnlyWhenHealthIsOn() {
         val names = Tools.health.map { it.name }
-        assertTrue(names.containsAll(listOf("scan_food", "report_meal")))
+        assertTrue(names.containsAll(listOf("scan_food", "report_meal", "food_plan", "food_summary")))
         assertFalse(Tools.phone.any { it.name in names })  // not offered while Nuero Health is off
         val rules = Tools.healthRules("vegetarian", "peanuts", "control sugar")
         for (part in listOf("call report_meal", "whole grains", "deep-fried", "vegetarian", "peanuts", "control sugar",
@@ -89,5 +89,6 @@ class MealReportTest {
             assertTrue(part, rules.contains(part))
         }
         assertFalse(Tools.healthRules("", "", "").contains("Avoid:"))
+        assertTrue(Tools.healthRules("", "", "", "Today so far: lunch: dosa (70%).").endsWith("Meals: Today so far: lunch: dosa (70%)."))
     }
 }

@@ -66,6 +66,9 @@ class Conversation(
     private val guard: VoiceGuard? = null,
 ) {
     private var verified = guard == null  // has a voice been accepted in this conversation?
+    /** The last accepted request was the owner's own voice (not a guest with the passkey): his meals are logged. */
+    var ownerVoice = guard == null
+        private set
     private val utterance = java.io.ByteArrayOutputStream()  // what was said since the last answer
     private var speechMs = 0L
     private var turnChecked = false
@@ -197,6 +200,7 @@ class Conversation(
         when {
             ok -> {
                 verified = true
+                ownerVoice = true
                 release()
             }
             first -> {
@@ -207,6 +211,7 @@ class Conversation(
                         // The passkey allows that one request only (owner's choice B): later sentences must
                         // still be the owner's voice, so someone else talking on gets "Oops".
                         verified = true
+                        ownerVoice = false
                         release()
                     } else refuse()
                 }

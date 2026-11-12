@@ -77,9 +77,10 @@ class Session(
             onEnd = { outcome -> post { finish(outcome.name.lowercase(), null) } },
             log = NueroLog::info,
             runTool = { name, args, draft, reply ->
+                val owner = talk?.ownerVoice ?: false  // read here, on the session thread
                 actions.execute {
                     val result = try {
-                        doer.run(name, args, draft)
+                        doer.run(name, args, draft, owner)
                     } catch (e: Exception) {
                         NueroLog.info("Action $name failed: ${e.javaClass.simpleName}")
                         ToolResult("Sorry, something went wrong while trying to ${name.replace('_', ' ')}.")

@@ -9,6 +9,7 @@ import com.ramanar.nuero.live.Player
 import com.ramanar.nuero.live.VoiceGuard
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,6 +46,19 @@ class VoiceRulesTest {
     }
 
     private fun Conversation.answer(vararg events: Event) = events.forEach { onEvent(it) }
+
+    @Test
+    fun onlyTheOwnersOwnVoiceCountsAsTheOwnerForMeals() {
+        val owner = talk(FakeGuard(owner = true))
+        owner.say("see my food")
+        owner.answer(Event.ToolCall("1", "scan_food", JSONObject()))
+        assertTrue(owner.ownerVoice)
+        val guest = talk(FakeGuard(owner = false, passkeyRight = true))
+        guest.say("see my food")
+        guest.answer(Event.ToolCall("2", "scan_food", JSONObject()))
+        assertEquals(listOf("scan_food", "scan_food"), ran)  // the guest may scan...
+        assertFalse(guest.ownerVoice)  // ...but the meal isn't logged as the owner's
+    }
 
     @Test
     fun ownerGoesStraightIn() {

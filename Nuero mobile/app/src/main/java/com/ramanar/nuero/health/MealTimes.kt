@@ -59,8 +59,20 @@ object MealTimes {
     /** "8:00 AM", "1:00 PM". */
     fun shown(time: LocalTime): String = time.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
 
-    /** What Nuero says when the meal alarm fires. */
-    fun greeting(meal: Meal): String = "Sir, it's ${meal.name} time. What are you eating? Show me your food."
+    /** Which meal a scan at [now] belongs to: the one being eaten, else the nearest meal time (any, on or off). */
+    fun mealAt(meals: List<Meal>, now: LocalDateTime): String {
+        openMeal(meals, now)?.let { return it.first.name }
+        val minute = now.toLocalTime().toSecondOfDay() / 60
+        return meals.minByOrNull { meal ->
+            val gap = Math.abs(meal.time.toSecondOfDay() / 60 - minute)
+            minOf(gap, 24 * 60 - gap)
+        }?.name ?: "snack"
+    }
+
+    /** What Nuero says when the meal alarm fires, with today's plan for that meal if there is one. */
+    fun greeting(meal: Meal, plan: String? = null): String =
+        "Sir, it's ${meal.name} time. What are you eating?" +
+            (plan?.let { " The plan for ${meal.name} was $it." } ?: "") + " Show me your food."
 
     /** The notification's text. */
     fun notice(meal: Meal): String = "${meal.label} time: show Nuero your food"

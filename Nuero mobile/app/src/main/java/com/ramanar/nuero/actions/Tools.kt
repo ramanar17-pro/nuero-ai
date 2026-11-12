@@ -84,6 +84,11 @@ object Tools {
                     "Lunch: brown rice, dal and salad; Dinner: 2 chapati with paneer'."),
             ),
             listOf("foods", "health_percent", "tomorrow")),
+        Tool("food_plan", "Read the owner's saved food plan: today's (made yesterday) and tomorrow's. For 'what should " +
+            "I eat tomorrow?', 'what's my plan for dinner?', 'naalaikku enna saapidalam?'.",
+            mapOf("meal" to str("breakfast, lunch, snack or dinner; empty for all."))),
+        Tool("food_summary", "How healthy the owner ate: average score, best and lowest meals. For 'how healthy did I " +
+            "eat this week?'.", mapOf("days" to int("How many days back, 7 for a week."))),
     )
 
     private const val HEALTH_RULES = "Nuero Health: for 'see my food', 'scan my food' or 'is this healthy?' call scan_food. " +
@@ -98,10 +103,11 @@ object Tools {
         "today's gaps (no vegetables today, more tomorrow; fried today, lighter tomorrow). " +
         "After report_meal, say the result in one or two short sentences (the foods, the percent, the good part and one " +
         "change), then tomorrow's menu briefly. If the owner says it's wrong, ask what it really was and call report_meal " +
-        "again. Scores are guidance, not medical advice."
+        "again. For the saved plan call food_plan; for 'how healthy did I eat' call food_summary and say its answer. " +
+        "Scores are guidance, not medical advice."
 
     /** The Health rules plus what the owner told Nuero in "About you" (empty parts left out). */
-    fun healthRules(foodType: String, allergies: String, goal: String): String {
+    fun healthRules(foodType: String, allergies: String, goal: String, recent: String = ""): String {
         val about = listOfNotNull(
             foodType.takeIf { it.isNotBlank() }?.let { "Food type: $it." },
             allergies.takeIf { it.isNotBlank() }?.let { "Avoid: $it." },
@@ -109,7 +115,8 @@ object Tools {
                 "Goal: $it." + if (it == "control sugar") " Rice, sweets and sugary drinks count harder." else ""
             },
         )
-        return if (about.isEmpty()) HEALTH_RULES else HEALTH_RULES + " The owner: " + about.joinToString(" ")
+        val rules = if (about.isEmpty()) HEALTH_RULES else HEALTH_RULES + " The owner: " + about.joinToString(" ")
+        return if (recent.isBlank()) rules else "$rules Meals: $recent"
     }
 
     fun args(json: JSONObject, name: String) = json.optString(name, "").trim()

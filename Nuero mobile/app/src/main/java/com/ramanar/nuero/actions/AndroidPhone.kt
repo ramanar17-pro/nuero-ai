@@ -39,7 +39,8 @@ class AndroidPhone(
     private val onReminderSet: () -> Unit = {},  // re-arms the reminder alarm
 ) {
 
-    fun run(name: String, args: JSONObject, draft: Draft?): ToolResult = when (name) {
+    /** [owner]: the request was the owner's own voice; a passkey guest's meal is never logged as his. */
+    fun run(name: String, args: JSONObject, draft: Draft?, owner: Boolean = true): ToolResult = when (name) {
         "open_app" -> ToolResult(openApp(Tools.args(args, "name")))
         "go_home" -> ToolResult(goHome())
         "lock_screen" -> ToolResult(if (NueroAccess.lockScreen()) "Screen locked." else accessibilityNeeded("lock the screen"))
@@ -60,7 +61,10 @@ class AndroidPhone(
         "set_reminder" -> ToolResult(setReminder(Tools.args(args, "text"), Tools.args(args, "when")))
         "recall_memory" -> ToolResult(memory?.summary() ?: "My memory isn't set up.")
         "scan_food" -> ToolResult(scanFood())
-        "report_meal" -> ToolResult(reportMeal(args))
+        "report_meal" -> ToolResult(reportMeal(args, owner))
+        "food_plan" -> ToolResult(com.ramanar.nuero.health.MealAlarm.log(context).planText(Tools.args(args, "meal")))
+        "food_summary" -> ToolResult(com.ramanar.nuero.health.MealAlarm.log(context)
+            .summaryText(args.optInt("days", 7).coerceIn(1, 90)))
         else -> ToolResult("Sorry, I can't do that on the phone yet.")
     }
 
@@ -80,12 +84,19 @@ class AndroidPhone(
             "call report_meal now; otherwise ask the owner to show the plate."
     }
 
-    private fun reportMeal(args: JSONObject): String = when (val result = com.ramanar.nuero.health.MealReports.parse(args)) {
+    private fun reportMeal(args: JSONObject, owner: Boolean): String = when (val result = com.ramanar.nuero.health.MealReports.parse(args)) {
         is com.ramanar.nuero.health.ReportResult.Problem -> result.say
         is com.ramanar.nuero.health.ReportResult.Ok -> {
             Nuero.scanning.value = false  // the camera closes and the result card appears
             Nuero.mealReport.value = result.report
-            NueroLog.info("Meal judged: ${result.report.healthPercent}% (${result.report.foods.size} foods)")
+            if (owner) {
+                val settings = com.ramanar.nuero.settings.Settings(context)
+                val meal = com.ramanar.nuero.health.MealTimes.mealAt(settings.mealTimes, java.time.LocalDateTime.now())
+                com.ramanar.nuero.health.MealAlarm.log(context).add(meal, result.report)
+                NueroLog.info("Meal judged and saved: $meal, ${result.report.healthPercent}%")
+            } else {
+                NueroLog.info("Meal judged for a passkey guest: not saved")
+            }
             "Shown on the owner's screen. Now say it out loud, short: the foods, ${result.report.healthPercent} percent " +
                 "healthy, the good part and one change, then tomorrow's menu."
         }
