@@ -69,7 +69,12 @@ class Conversation(
     /** The last accepted request was the owner's own voice (not a guest with the passkey): his meals are logged. */
     var ownerVoice = guard == null
         private set
-    private val utterance = java.io.ByteArrayOutputStream()  // what was said since the last answer
+    // The owner's speech since the last answer, for the voice check: only the loud parts (plus 1 s after each,
+    // like voice setup recorded it) and only the latest 12 s. Real log, 14 Nov: a conversation opened by the
+    // food scanner kept the first 12 s of room noise, the owner spoke 4 minutes later and scored 0.05.
+    private val utterance = ArrayDeque<ByteArray>()
+    private var utteranceBytes = 0
+    private var sinceSpeechMs = NO_SPEECH_YET
     private var speechMs = 0L
     private var turnChecked = false
     private var holding = false  // waiting for a voice verdict; Gemini's answer waits too
@@ -92,11 +97,15 @@ class Conversation(
             send(LiveProtocol.audio(ByteArray(pcm.size)))  // Gemini hears silence while Nuero talks
             lastActivity = clock()
         } else {
+            val chunkMs = pcm.size * 1000L / 32_000
             if (rms(pcm) > SPEECH_RMS) {
                 lastActivity = clock()
-                speechMs += pcm.size * 1000L / 32_000
+                speechMs += chunkMs
+                sinceSpeechMs = 0
+            } else if (sinceSpeechMs != NO_SPEECH_YET) {
+                sinceSpeechMs += chunkMs
             }
-            if (utterance.size() < MAX_UTTERANCE_BYTES) utterance.write(pcm)
+            if (sinceSpeechMs <= AFTER_SPEECH_MS) keepForCheck(pcm)
             send(LiveProtocol.audio(pcm))
         }
     }
@@ -132,7 +141,9 @@ class Conversation(
                 if (text.isNotEmpty()) log("Heard: $text")
                 heard = StringBuilder()
                 turnChecked = false
-                utterance.reset()
+                utterance.clear()
+                utteranceBytes = 0
+                sinceSpeechMs = NO_SPEECH_YET
                 speechMs = 0
                 if (turnOffPending || isTurnOffCommand(text)) finish(Outcome.TURN_OFF) else onState(State.LISTENING)
             }
@@ -190,7 +201,7 @@ class Conversation(
     private fun startCheck(event: Event) {
         holding = true
         held += event
-        val audio = utterance.toByteArray()
+        val audio = java.io.ByteArrayOutputStream(utteranceBytes).also { out -> utterance.forEach { out.write(it) } }.toByteArray()
         val first = !verified
         guard!!.check(audio, first) { ok -> onVerdict(ok, first) }
     }
@@ -244,6 +255,12 @@ class Conversation(
         if (!ended && clock() - lastActivity > idleMs) finish(Outcome.IDLE)
     }
 
+    private fun keepForCheck(pcm: ByteArray) {
+        utterance.addLast(pcm)
+        utteranceBytes += pcm.size
+        while (utteranceBytes > MAX_UTTERANCE_BYTES) utteranceBytes -= utterance.removeFirst().size
+    }
+
     private fun finish(outcome: Outcome) {
         if (ended) return
         ended = true
@@ -252,7 +269,9 @@ class Conversation(
 
     companion object {
         const val SPEECH_RMS = 200.0  // a 100 ms chunk louder than this counts as someone speaking
-        private const val MAX_UTTERANCE_BYTES = 32_000 * 12  // the last 12 s are plenty to judge a voice
+        const val MAX_UTTERANCE_BYTES = 32_000 * 12  // the last 12 s are plenty to judge a voice
+        private const val AFTER_SPEECH_MS = 1_000L  // keep word endings, like voice setup's recordings
+        private const val NO_SPEECH_YET = Long.MAX_VALUE
 
         fun rms(pcm: ByteArray): Double {
             if (pcm.size < 2) return 0.0
