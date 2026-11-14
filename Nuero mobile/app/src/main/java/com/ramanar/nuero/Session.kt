@@ -49,7 +49,12 @@ class Session(
     private val clip: (String) -> ByteArray? = { null },  // Nuero's own recorded sentences ("oops", ...)
     private val showScreen: () -> Unit = {},  // the passkey bar is on Nuero's screen
     private val healthRules: String? = null,  // Nuero Health on: its rubric and actions are added
+    private val extraRules: String = "",  // e.g. the owner's language choice
+    private val handsFree: Boolean = false,  // woken by "Hey Nuero": a stranger's voice ends it quietly
+    private val gate: com.ramanar.nuero.wake.WakeGate? = null,  // hands-free: only "Hey Nuero" sentences reach Gemini
+    private val callAudio: Boolean = false,  // a Bluetooth headset is in use
 ) {
+    private val said = StringBuilder()  // what Nuero said this turn: a question opens the gate for the answer
     // Voice checks take a moment; they run here so the mic and the network keep flowing.
     private val voiceWork = Executors.newSingleThreadExecutor { Thread(it, "nuero-voice") }
     private val lock = if (passkey != null && VoiceEngine.hasVoiceprint && VoiceEngine.modelsReady)
@@ -67,7 +72,7 @@ class Session(
 
     fun start() {
         onState(UiState.Connecting)
-        val out = Speaker(onLevel)
+        val out = Speaker(onLevel, voiceCall = callAudio)
         speaker = out
         talk = Conversation(
             send = { socket?.send(it) },
@@ -106,6 +111,11 @@ class Session(
         }
 
         override fun askPasskey(done: (Boolean) -> Unit) = voiceWork.execute {
+            if (handsFree) {  // "Hey Nuero" is the owner's alone; guests tap the drop and use the passkey
+                NueroLog.info("Not the owner's voice (hands-free): ending quietly")
+                post { done(false) }
+                return@execute
+            }
             if (!Nuero.screenVisible) showScreen()
             say("write_passkey")
             while (true) {
@@ -155,7 +165,7 @@ class Session(
     private inner class Listener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             val prompt = brain.phonePrompt(ownerName, LocalDateTime.now()) + " " + Tools.PHONE_RULES +
-                (healthRules?.let { " $it" } ?: "")
+                (healthRules?.let { " $it" } ?: "") + (if (extraRules.isBlank()) "" else " $extraRules")
             webSocket.send(LiveProtocol.setup(prompt, Tools.phone + if (healthRules != null) Tools.health else emptyList()))
         }
 
@@ -184,13 +194,27 @@ class Session(
         post {
             for (event in events) {
                 if (event is LiveProtocol.Event.SetupComplete) startMic() else talk?.onEvent(event)
+                when (event) {
+                    is LiveProtocol.Event.Said -> said.append(event.text)
+                    is LiveProtocol.Event.TurnComplete -> {
+                        if (said.toString().trim().endsWith("?")) gate?.openForReply(REPLY_MS)  // "Shall I send it?"
+                        said.clear()
+                    }
+                    else -> Unit
+                }
             }
         }
     }
 
     private fun startMic() {
         if (finished || mic != null) return
-        mic = Mic(onChunk = { pcm -> post { talk?.onMic(pcm) } }, onLevel = onLevel).also { it.start() }
+        gate?.openForReply(FIRST_SENTENCE_MS)  // the sentence right after "Hey Nuero" needs no second "Hey Nuero"
+        mic = Mic(onChunk = { pcm ->
+            post {
+                val g = gate
+                talk?.onMic(if (g == null) pcm else g.feed(pcm) ?: ByteArray(pcm.size))  // gated: Gemini hears silence
+            }
+        }, onLevel = onLevel).also { it.start() }
         Nuero.sendFrame = { jpeg -> post { if (!finished) socket?.send(LiveProtocol.video(jpeg)) } }  // food scanner
         onState(UiState.Listening)
     }
@@ -211,6 +235,11 @@ class Session(
         work.shutdown()
         actions.shutdownNow()
         http.dispatcher.executorService.shutdown()
+    }
+
+    private companion object {
+        const val FIRST_SENTENCE_MS = 10_000L
+        const val REPLY_MS = 8_000L
     }
 
     private fun State.toUi() = when (this) {

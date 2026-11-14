@@ -89,6 +89,11 @@ class MealReportTest {
             assertTrue(part, rules.contains(part))
         }
         assertFalse(Tools.healthRules("", "", "").contains("Avoid:"))
+        assertEquals("Always answer in Tamil, even when the owner speaks English.", Tools.languageRule("tamil"))
+        assertEquals("", Tools.languageRule("auto"))
+        assertTrue(Tools.allowedWhenLocked("get_weather"))
+        assertFalse(Tools.allowedWhenLocked("prepare_message"))  // no actions before unlocking
+        assertFalse(Tools.allowedWhenLocked("scan_food"))
         assertTrue(Tools.healthRules("", "", "", "Today so far: lunch: dosa (70%).").endsWith("Meals: Today so far: lunch: dosa (70%)."))
     }
 }

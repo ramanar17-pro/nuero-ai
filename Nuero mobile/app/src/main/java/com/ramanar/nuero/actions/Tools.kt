@@ -94,6 +94,8 @@ object Tools {
     private const val HEALTH_RULES = "Nuero Health: for 'see my food', 'scan my food' or 'is this healthy?' call scan_food. " +
         "While the scanner is open, pictures of the owner's food arrive about once a second. As soon as you can see " +
         "the food clearly, call report_meal (don't wait to be asked); if it isn't clear, say 'Hold it a little closer, sir.' " +
+        "If the picture is dark, suggest the torch button on the scanner. For a big plate or several dishes, ask the owner " +
+        "to move the phone slowly over everything and wait for two or three pictures before calling report_meal. " +
         "Name Indian and Tamil dishes properly: idli, dosa, pongal, sambar, rasam, kootu, poriyal, biryani, parotta. " +
         "Score health_percent with this fixed rubric so scores stay steady from day to day: more vegetables, fruit and " +
         "fibre is better; more protein (dal, eggs, paneer, fish, chicken, sprouts) is better; whole grains (millets, ragi, " +
@@ -120,4 +122,18 @@ object Tools {
     }
 
     fun args(json: JSONObject, name: String) = json.optString(name, "").trim()
+
+    /** The owner's language choice in Settings, added to the instructions; empty for "answer in the language spoken". */
+    fun languageRule(choice: String): String = when (choice) {
+        "english" -> "Always answer in English, even when the owner speaks Tamil."
+        "tamil" -> "Always answer in Tamil, even when the owner speaks English."
+        else -> ""
+    }
+
+    /** With the phone locked only questions are answered; actions wait until it's unlocked. */
+    private val LOCKED_OK = setOf("get_weather", "recall_memory", "food_plan", "food_summary", "turn_off")
+
+    fun allowedWhenLocked(name: String) = name in LOCKED_OK
+
+    const val LOCKED = "The phone is locked, sir. Unlock it first, then ask me again."
 }

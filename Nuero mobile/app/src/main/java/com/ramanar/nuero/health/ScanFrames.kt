@@ -6,6 +6,23 @@ object ScanFrames {
     const val MAX_SIDE = 640
     const val JPEG_QUALITY = 70
     const val EVERY_MS = 1000L
+    /** Average brightness (0-255) below this: too dark to see the food, so the torch is suggested. */
+    const val DARK = 45.0
+
+    /** Average brightness of ARGB pixels, 0 (black) to 255 (white). */
+    fun brightness(pixels: IntArray): Double {
+        if (pixels.isEmpty()) return 0.0
+        var sum = 0.0
+        for (p in pixels) {
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            sum += 0.299 * r + 0.587 * g + 0.114 * b
+        }
+        return sum / pixels.size
+    }
+
+    fun isDark(pixels: IntArray) = brightness(pixels) < DARK
 
     /** The size to shrink [width] x [height] to, keeping its shape; never enlarged. */
     fun fitWithin(width: Int, height: Int, max: Int = MAX_SIDE): Pair<Int, Int> {

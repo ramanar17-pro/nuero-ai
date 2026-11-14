@@ -29,6 +29,17 @@ class ScanTest {
     }
 
     @Test
+    fun darkPicturesAreNoticed() {
+        val night = IntArray(100) { 0xFF101010.toInt() }
+        val plate = IntArray(100) { 0xFFC8B496.toInt() }
+        assertTrue(ScanFrames.isDark(night))
+        assertFalse(ScanFrames.isDark(plate))
+        assertEquals(255.0, ScanFrames.brightness(IntArray(4) { 0xFFFFFFFF.toInt() }), 0.01)
+        assertTrue(Tools.healthRules("", "", "").contains("torch"))
+        assertTrue(Tools.healthRules("", "", "").contains("several dishes"))
+    }
+
+    @Test
     fun onePictureASecond() {
         var now = 0L
         val gate = FrameGate(1000) { now }

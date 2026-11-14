@@ -40,7 +40,16 @@ class AndroidPhone(
 ) {
 
     /** [owner]: the request was the owner's own voice; a passkey guest's meal is never logged as his. */
-    fun run(name: String, args: JSONObject, draft: Draft?, owner: Boolean = true): ToolResult = when (name) {
+    fun run(name: String, args: JSONObject, draft: Draft?, owner: Boolean = true): ToolResult {
+        val locked = context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (locked && !Tools.allowedWhenLocked(name)) {
+            NueroLog.info("Action $name refused: phone locked")
+            return ToolResult(Tools.LOCKED)
+        }
+        return act(name, args, draft, owner)
+    }
+
+    private fun act(name: String, args: JSONObject, draft: Draft?, owner: Boolean): ToolResult = when (name) {
         "open_app" -> ToolResult(openApp(Tools.args(args, "name")))
         "go_home" -> ToolResult(goHome())
         "lock_screen" -> ToolResult(if (NueroAccess.lockScreen()) "Screen locked." else accessibilityNeeded("lock the screen"))

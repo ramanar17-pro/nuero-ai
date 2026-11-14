@@ -53,6 +53,9 @@ android {
     }
     buildFeatures { compose = true }
 
+    // Vosk and the voice check both bring Android's C++ library; one copy is enough.
+    packaging { jniLibs { pickFirsts += "**/libc++_shared.so" } }
+
     // shared/brain.json: Nuero's personality, the same file the laptop reads.
     sourceSets["main"].assets.srcDir("../../shared")
 }
@@ -75,6 +78,9 @@ dependencies {
     implementation("androidx.camera:camera-view:$camerax")
     // Voice check (same models as the laptop). Downloaded by the GitHub build, see .github/workflows/android.yml.
     implementation(files("libs/sherpa-onnx.aar"))
+    // Hands-free "Hey Nuero": Vosk, the same offline wake-word recogniser as the laptop.
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")  // the real org.json for JVM tests (Android's is a stub there)

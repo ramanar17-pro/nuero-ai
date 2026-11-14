@@ -73,6 +73,16 @@ class Settings(context: Context) {
         get() = prefs.getString("last_meal_said", "") ?: ""
         set(value) = prefs.edit().putString("last_meal_said", value).commit().let { }
 
+    /** Hands-free "Hey Nuero": off / always / charging / screen (wake.ListeningMode). Off until the owner picks. */
+    var listeningMode: String
+        get() = prefs.getString("listening_mode", "off") ?: "off"
+        set(value) = prefs.edit().putString("listening_mode", value).apply()
+
+    /** auto (answer in the language spoken) / english / tamil. */
+    var language: String
+        get() = prefs.getString("language", "auto") ?: "auto"
+        set(value) = prefs.edit().putString("language", value).apply()
+
     private companion object {
         const val FILE = "nuero_settings"
     }

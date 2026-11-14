@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -69,10 +70,23 @@ fun ScanScreen(owner: LifecycleOwner, listening: Boolean, onTalk: () -> Unit, on
     }
     LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
 
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var dark by remember { mutableStateOf(false) }
+    var torch by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (allowed) {
-            CameraPreview(owner)
+            CameraPreview(owner, onCamera = { camera = it }, onDark = { dark = it })
             ScanOverlay()
+            // Low light: the torch, and a hint when the picture is too dark to see the food.
+            Text(if (torch) "🔦 Torch off" else "🔦 Torch", color = Glow, fontSize = 16.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(20.dp).clickable {
+                    torch = !torch
+                    camera?.cameraControl?.enableTorch(torch)
+                }.padding(8.dp))
+            if (dark && !torch) {
+                Text("It's too dark, sir. Tap the torch.", color = Color(0xFFFFC857), fontSize = 16.sp,
+                    modifier = Modifier.align(Alignment.Center).padding(top = 260.dp))
+            }
         } else {
             Text("Nuero needs the camera to see your food. Pictures are never saved.",
                 color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).padding(32.dp))
@@ -91,7 +105,7 @@ fun ScanScreen(owner: LifecycleOwner, listening: Boolean, onTalk: () -> Unit, on
 }
 
 @Composable
-private fun CameraPreview(owner: LifecycleOwner) {
+private fun CameraPreview(owner: LifecycleOwner, onCamera: (Camera) -> Unit, onDark: (Boolean) -> Unit) {
     val context = LocalContext.current
     val analyzer = remember { Executors.newSingleThreadExecutor { Thread(it, "nuero-scan") } }
     val gate = remember { FrameGate() }
@@ -108,12 +122,16 @@ private fun CameraPreview(owner: LifecycleOwner) {
                     .build()
                 analysis.setAnalyzer(analyzer) { image ->
                     image.use {
-                        val send = com.ramanar.nuero.Nuero.sendFrame
-                        if (send != null && gate.ready()) runCatching { send(toJpeg(it)) }
+                        if (!gate.ready()) return@use
+                        runCatching {
+                            val (jpeg, isDark) = toJpeg(it)
+                            onDark(isDark)
+                            com.ramanar.nuero.Nuero.sendFrame?.invoke(jpeg)
+                        }
                     }
                 }
                 provider.unbindAll()
-                provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                onCamera(provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis))
                 NueroLog.info("Food scanner camera on")
             }.onFailure { NueroLog.info("Food scanner camera failed: ${it.javaClass.simpleName}") }
         }, ContextCompat.getMainExecutor(ctx))
@@ -127,8 +145,8 @@ private fun CameraPreview(owner: LifecycleOwner) {
     }
 }
 
-/** One camera picture, upright, about 640 px, JPEG quality 70; in memory only. */
-private fun toJpeg(image: ImageProxy): ByteArray {
+/** One camera picture, upright, about 640 px, JPEG quality 70 (in memory only), and whether it's too dark. */
+private fun toJpeg(image: ImageProxy): Pair<ByteArray, Boolean> {
     val bitmap = image.toBitmap()
     val (w, h) = ScanFrames.fitWithin(bitmap.width, bitmap.height)
     val matrix = Matrix().apply {
@@ -136,7 +154,10 @@ private fun toJpeg(image: ImageProxy): ByteArray {
         postRotate(image.imageInfo.rotationDegrees.toFloat())
     }
     val small = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-    return ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, ScanFrames.JPEG_QUALITY, it) }.toByteArray()
+    val tiny = Bitmap.createScaledBitmap(small, 32, 32, true)
+    val pixels = IntArray(32 * 32).also { tiny.getPixels(it, 0, 32, 0, 0, 32, 32) }
+    val jpeg = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, ScanFrames.JPEG_QUALITY, it) }.toByteArray()
+    return jpeg to ScanFrames.isDark(pixels)
 }
 
 /** A frame in the middle and a glowing line moving top to bottom over it. */

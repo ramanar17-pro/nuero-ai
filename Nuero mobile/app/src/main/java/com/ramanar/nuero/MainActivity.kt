@@ -58,6 +58,14 @@ import com.ramanar.nuero.health.MealAlarm
 import com.ramanar.nuero.health.MealSetupScreen
 import com.ramanar.nuero.health.ScanScreen
 import com.ramanar.nuero.health.ResultCard
+import com.ramanar.nuero.settings.SettingsScreen
+import com.ramanar.nuero.settings.VerifyVoiceScreen
+import com.ramanar.nuero.ui.DropPainter
+import com.ramanar.nuero.ui.FloatingDrop
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.layout.Box
 import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.voice.VoiceEngine
@@ -88,6 +96,7 @@ class MainActivity : ComponentActivity() {
         settings = NueroSettings(this)
         runCatching { Reminders.schedule(this) }  // make sure the next reminder's alarm is armed
         runCatching { MealAlarm.schedule(this) }  // and the next meal's
+        if (settings.isSetUp && settings.passkeyHash != null) NueroService.listen(this)  // hands-free, if chosen
         stage.value = nextStage()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         setContent {
@@ -102,6 +111,17 @@ class MainActivity : ComponentActivity() {
                     "voice" -> VoiceSetupScreen(onDone = { stage.value = nextStage() },
                         onSkip = if (VoiceEngine.hasVoiceprint) ({ stage.value = nextStage() }) else null)
                     "meals" -> MealSetupScreen(settings) { stage.value = "talk" }
+                    "settings" -> SettingsScreen(settings,
+                        onVoice = { stage.value = "voice" },
+                        onPasskey = { stage.value = "verify" },
+                        onHealth = { stage.value = "meals" },
+                        onDone = { stage.value = "talk" })
+                    "verify" -> VerifyVoiceScreen(onVerified = { stage.value = "newpasskey" }, onBack = { stage.value = "settings" })
+                    "newpasskey" -> PasskeySetupScreen { typed ->
+                        NueroService.passkey(settings).set(typed)
+                        NueroLog.info("Passkey changed")
+                        stage.value = "talk"
+                    }
                     else -> Box {
                         TalkScreen(version)
                         if (Nuero.scanning.collectAsState().value) {
@@ -161,11 +181,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Nuero.screenVisible = true
+        FloatingDrop.hide(this)
         checks.value++
     }
 
     override fun onPause() {
         Nuero.screenVisible = false
+        if (talking) FloatingDrop.show(this) { NueroService.stop(this) }
         super.onPause()
     }
 
@@ -258,8 +280,8 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(16.dp))
             Text("Share log", color = Color(0xFF7777AA), fontSize = 13.sp,
                 modifier = Modifier.padding(8.dp).clickable { shareLog() })
-            Text("Re-record my voice", color = Color(0xFF7777AA), fontSize = 13.sp,
-                modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "voice" })
+            Text("Settings", color = Color(0xFF7777AA), fontSize = 13.sp,
+                modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "settings" })
             Text("Nuero Health", color = Color(0xFF7777AA), fontSize = 13.sp,
                 modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "meals" })
         }
@@ -272,18 +294,21 @@ class MainActivity : ComponentActivity() {
             initialValue = 0f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "b")
         val swell by animateFloatAsState(if (active) loudness else 0f, tween(120), label = "swell")
-        val scale = 0.82f + 0.06f * breathe + (if (active) 0.25f * swell else 0f)
+        // The laptop's water drop with Siri colours inside, swirling faster and glowing with the voice.
+        var seconds by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(Unit) {
+            var start = 0L
+            while (true) withFrameNanos { now ->
+                if (start == 0L) start = now
+                seconds = (now - start) / 1e9f
+            }
+        }
         Canvas(
-            modifier = Modifier.size(220.dp).clickable(
+            modifier = Modifier.size(300.dp).clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap),
         ) {
-            val r = size.minDimension / 2 * scale
-            val colors = if (active) listOf(Color(0xFF8AE6FF), Color(0xFF7B5CFF), Color(0xFFFF4FA3), Color(0xFF101030))
-            else listOf(Color(0xFF6A8CA8), Color(0xFF4A3F8A), Color(0xFF5A2E4A), Color(0xFF0C0C1C))
-            drawCircle(
-                brush = Brush.radialGradient(colors, center = Offset(center.x - r * 0.3f, center.y - r * 0.35f), radius = r * 1.4f),
-                radius = r,
-            )
+            val level = if (active) 0.15f + 0.85f * swell else 0.05f * breathe
+            drawIntoCanvas { DropPainter.draw(it.nativeCanvas, size.minDimension, seconds, level, grey = current is UiState.Problem) }
         }
     }
 

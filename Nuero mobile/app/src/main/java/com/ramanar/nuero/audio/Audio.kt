@@ -62,14 +62,18 @@ class Mic(private val onChunk: (ByteArray) -> Unit, private val onLevel: (Float)
 }
 
 /** Plays Nuero's voice (Gemini sends 24 kHz, 16-bit mono) as it arrives. */
-class Speaker(private val onLevel: (Float) -> Unit, private val clock: () -> Long = System::currentTimeMillis) : Player {
+class Speaker(
+    private val onLevel: (Float) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
+    voiceCall: Boolean = false,  // a Bluetooth headset: Nuero's voice goes through its call channel
+) : Player {
     private val queue = LinkedBlockingQueue<ByteArray>()
     @Volatile private var writing = false
     @Volatile private var lastDone = 0L
     @Volatile private var running = true
     private val track: AudioTrack = AudioTrack.Builder()
         .setAudioAttributes(AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setUsage(if (voiceCall) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
