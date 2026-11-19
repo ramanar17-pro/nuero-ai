@@ -94,8 +94,8 @@ object Tools {
     private const val HEALTH_RULES = "Nuero Health: for 'see my food', 'scan my food' or 'is this healthy?' call scan_food. " +
         "While the scanner is open, pictures of the owner's food arrive about once a second. As soon as you can see " +
         "the food clearly, call report_meal (don't wait to be asked); if it isn't clear, say 'Hold it a little closer, sir.' " +
-        "If the picture is dark, suggest the torch button on the scanner. For a big plate or several dishes, ask the owner " +
-        "to move the phone slowly over everything and wait for two or three pictures before calling report_meal. " +
+        "If the picture is dark, suggest the torch button on the scanner. Be quick: for a big plate or several dishes, " +
+        "report what you can see in the first clear picture; the owner can tap Scan again. " +
         "Name Indian and Tamil dishes properly: idli, dosa, pongal, sambar, rasam, kootu, poriyal, biryani, parotta. " +
         "Score health_percent with this fixed rubric so scores stay steady from day to day: more vegetables, fruit and " +
         "fibre is better; more protein (dal, eggs, paneer, fish, chicken, sprouts) is better; whole grains (millets, ragi, " +
@@ -103,9 +103,11 @@ object Tools {
         "sweets, bakery items and sugary drinks lower it; compare the portion with a normal plate. " +
         "Tomorrow's menu: one short list per meal with simple portions, foods easy to get at home in Tamil Nadu, filling " +
         "today's gaps (no vegetables today, more tomorrow; fried today, lighter tomorrow). " +
-        "After report_meal, say the result in one or two short sentences (the foods, the percent, the good part and one " +
-        "change), then tomorrow's menu briefly. If the owner says it's wrong, ask what it really was and call report_meal " +
-        "again. For the saved plan call food_plan; for 'how healthy did I eat' call food_summary and say its answer. " +
+        "After report_meal, say ONE short sentence: the food, the percent and the one change to make (e.g. 'Sir, idli " +
+        "and sambar, 78 percent; add some vegetables.'), then 'Tomorrow's plan is on your screen.' Read the menu aloud " +
+        "only if asked. If the owner says it's wrong, ask what it really was and call report_meal again. For the saved " +
+        "plan call food_plan; for 'how healthy did I eat' call food_summary. Keep every food answer to one or two short " +
+        "sentences. " +
         "Scores are guidance, not medical advice."
 
     /** The Health rules plus what the owner told Nuero in "About you" (empty parts left out). */

@@ -5,8 +5,8 @@
 - ✅ Step 2: phone actions (apps, YouTube, WhatsApp, email, calls with SIM choice, volume, torch, alarms)
 - ✅ Step 3: voice lock and passkey
 - ✅ Step 4: memory and reminders
-- ⏳ Step 4b: Nuero Health (food scan, score, tomorrow's menu, meal log, weekly summary, torch): built, waiting for your test
-- ⏳ Step 5: hands-free "Hey Nuero" (Settings → Hands-free): built, waiting for your test
-- ⏳ Step 6: polish (water drop, Bluetooth, lock screen, offline, Settings, change passkey): built, waiting for your test
+- ✅ Step 4b: Nuero Health (food scan, score, tomorrow's menu, meal log, weekly summary, torch)
+- ✅ Step 5: hands-free "Hey Nuero" (Settings → Hands-free)
+- ✅ Step 6: polish (water drop, Bluetooth, lock screen, offline, Settings, change passkey)
 
 ✅ done and tested on the phone · ⏳ built, waiting for the owner's test · ⬜ not built yet

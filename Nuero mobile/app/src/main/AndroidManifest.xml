@@ -67,6 +67,17 @@
             </intent-filter>
         </activity>
 
+        <!-- The orb over the lock screen after "Hey Nuero" -->
+        <activity
+            android:name=".ui.OrbActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".NueroService"
             android:exported="false"

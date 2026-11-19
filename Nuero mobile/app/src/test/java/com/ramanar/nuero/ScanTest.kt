@@ -37,6 +37,10 @@ class ScanTest {
         assertEquals(255.0, ScanFrames.brightness(IntArray(4) { 0xFFFFFFFF.toInt() }), 0.01)
         assertTrue(Tools.healthRules("", "", "").contains("torch"))
         assertTrue(Tools.healthRules("", "", "").contains("several dishes"))
+        // Fast: one short sentence after the scan; the menu stays on the screen.
+        assertTrue(Tools.healthRules("", "", "").contains("ONE short sentence"))
+        assertTrue(Tools.healthRules("", "", "").contains("Tomorrow's plan is on your screen."))
+        assertFalse(Tools.healthRules("", "", "").contains("wait for two or three pictures"))
     }
 
     @Test

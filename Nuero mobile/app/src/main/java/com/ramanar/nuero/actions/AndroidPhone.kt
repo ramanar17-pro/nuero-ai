@@ -83,12 +83,16 @@ class AndroidPhone(
         if (!com.ramanar.nuero.settings.Settings(context).mealsSetUp) {
             return "Nuero Health is switched off. The owner can turn it on from the 'Nuero Health' link on Nuero's screen."
         }
+        val before = Nuero.framesSent.get()
         Nuero.scanning.value = true
         if (!Nuero.screenVisible && Settings.canDrawOverlays(context)) runCatching {
             context.startActivity(Intent(context, com.ramanar.nuero.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         NueroLog.info("Food scanner opened by voice")
-        Thread.sleep(4000)  // the camera starts and the first pictures reach Gemini before it answers
+        // Answer as soon as the first picture has reached Gemini (was a fixed 4 s); at most 3 s for a slow camera.
+        val until = System.currentTimeMillis() + 3_000
+        while (Nuero.framesSent.get() <= before && System.currentTimeMillis() < until) Thread.sleep(50)
+        Thread.sleep(150)
         return "The food scanner is open and pictures are arriving. If you can see food in the latest picture, " +
             "call report_meal now; otherwise ask the owner to show the plate."
     }
@@ -106,8 +110,8 @@ class AndroidPhone(
             } else {
                 NueroLog.info("Meal judged for a passkey guest: not saved")
             }
-            "Shown on the owner's screen. Now say it out loud, short: the foods, ${result.report.healthPercent} percent " +
-                "healthy, the good part and one change, then tomorrow's menu."
+            "Shown on the owner's screen. Now say ONE short sentence: the food, ${result.report.healthPercent} percent, " +
+                "and the one change to make. Then just say 'Tomorrow's plan is on your screen.'"
         }
     }
 

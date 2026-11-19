@@ -14,6 +14,8 @@ object Nuero {
     val scanning = MutableStateFlow(false)
     /** Sends one JPEG to the running conversation; null when there is none (set by Session). */
     @Volatile var sendFrame: ((ByteArray) -> Unit)? = null
+    /** How many scanner pictures have reached Gemini (scan_food answers as soon as the first one has). */
+    val framesSent = java.util.concurrent.atomic.AtomicInteger(0)
     /** The latest meal Gemini judged, shown as the result card; null when the card is closed. */
     val mealReport = MutableStateFlow<com.ramanar.nuero.health.MealReport?>(null)
 }

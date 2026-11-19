@@ -183,7 +183,18 @@ class NueroService : Service() {
             refresh()
             return
         }
+        showOrb()
         startConversation(handsFree = true)
+    }
+
+    /** "Hey Nuero" without opening the app: the orb appears, like the laptop's; over the lock screen too. */
+    private fun showOrb() {
+        val locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (!locked && screenOn()) return  // the floating orb shows over any app once the conversation starts
+        runCatching {
+            startActivity(Intent(this, com.ramanar.nuero.ui.OrbActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }.onFailure { NueroLog.info("Orb over the lock screen failed: ${it.javaClass.simpleName}") }
     }
 
     private fun isOwner(pcm: ByteArray): Boolean {
@@ -240,7 +251,7 @@ class NueroService : Service() {
         val offline = state is UiState.Problem && !online()
         Nuero.state.value = if (offline) UiState.Problem(OFFLINE) else state
         if (!ended) {
-            if (!Nuero.screenVisible) FloatingDrop.show(this) { stop(this) }
+            if (!Nuero.screenVisible && !com.ramanar.nuero.ui.OrbActivity.visible) FloatingDrop.show(this) { stop(this) }
             return
         }
         work.execute {

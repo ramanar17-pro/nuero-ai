@@ -215,7 +215,9 @@ class Session(
                 talk?.onMic(if (g == null) pcm else g.feed(pcm) ?: ByteArray(pcm.size))  // gated: Gemini hears silence
             }
         }, onLevel = onLevel).also { it.start() }
-        Nuero.sendFrame = { jpeg -> post { if (!finished) socket?.send(LiveProtocol.video(jpeg)) } }  // food scanner
+        Nuero.sendFrame = { jpeg ->  // food scanner
+            post { if (!finished && socket?.send(LiveProtocol.video(jpeg)) == true) Nuero.framesSent.incrementAndGet() }
+        }
         onState(UiState.Listening)
     }
 
