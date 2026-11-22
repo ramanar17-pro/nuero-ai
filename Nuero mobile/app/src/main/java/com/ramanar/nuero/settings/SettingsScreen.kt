@@ -46,7 +46,10 @@ fun SettingsScreen(
     onVoice: () -> Unit,
     onPasskey: () -> Unit,
     onHealth: () -> Unit,
+    onShareLog: () -> Unit,
+    version: String?,
     onDone: () -> Unit,
+    permissions: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(settings.ownerName) }
@@ -80,6 +83,7 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(24.dp)) {
         Spacer(Modifier.height(24.dp))
         Text("Settings", color = Color.White, fontSize = 26.sp)
+        permissions()
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Your name") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -108,9 +112,11 @@ fun SettingsScreen(
         Link("Re-record my voice", onVoice)
         Link("Change passkey (your voice is checked first)", onPasskey)
         Link("Nuero Health", onHealth)
+        Link("Share log", onShareLog)
         Link("Check for updates (opens GitHub)") {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
+        Text("Nuero $version", color = Grey, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
 
         Spacer(Modifier.height(24.dp))
         Button(

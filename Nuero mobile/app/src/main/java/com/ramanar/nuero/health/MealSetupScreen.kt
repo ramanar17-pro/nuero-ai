@@ -37,7 +37,7 @@ import java.time.LocalTime
 private val Grey = Color(0xFF9999BB)
 private val Picked = Color(0xFF8AE6FF)
 
-/** Nuero Health's "When do you eat?", opened only from the small "Nuero Health" link on the main screen. */
+/** Nuero Health's "When do you eat?", opened only from the small "Nuero Health" link in Settings. */
 @Composable
 fun MealSetupScreen(settings: Settings, onDone: () -> Unit) {
     var healthOn by remember { mutableStateOf(settings.mealsSetUp) }

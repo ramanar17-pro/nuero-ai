@@ -44,6 +44,15 @@ class ScanTest {
     }
 
     @Test
+    fun theScannerShowsOneShortAnswer() {
+        fun report(foods: List<String>, improve: String) =
+            com.ramanar.nuero.health.MealReport(foods, 95, "", improve, null, emptyList())
+        assertEquals("Apple and banana, 95%.\nAdd some protein.", report(listOf("apple", "banana"), "add some protein.").shortLine)
+        assertEquals("Idli, sambar and vada, 95%.", report(listOf("idli", "sambar", "vada"), "").shortLine)
+        assertEquals("Dosa, 95%.", report(listOf("dosa"), " ").shortLine)
+    }
+
+    @Test
     fun onePictureASecond() {
         var now = 0L
         val gate = FrameGate(1000) { now }

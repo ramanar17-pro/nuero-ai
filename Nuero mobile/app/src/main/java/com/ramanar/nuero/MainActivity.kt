@@ -10,17 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -36,16 +26,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,21 +48,23 @@ import com.ramanar.nuero.health.ScanScreen
 import com.ramanar.nuero.health.ResultCard
 import com.ramanar.nuero.settings.SettingsScreen
 import com.ramanar.nuero.settings.VerifyVoiceScreen
-import com.ramanar.nuero.ui.DropPainter
+import com.ramanar.nuero.ui.Look
+import com.ramanar.nuero.ui.TalkLayout
+import com.ramanar.nuero.voice.PasskeyPrompt
+import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.delay
 import com.ramanar.nuero.ui.FloatingDrop
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.layout.Box
 import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.voice.VoiceEngine
 import com.ramanar.nuero.settings.Settings as NueroSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 
+/** How long the short answer stays on the scanner (B2) before the result (A3); a tap skips it. */
+private const val ANSWER_ON_SCANNER_MS = 2500L
+
 class MainActivity : ComponentActivity() {
     private val state = Nuero.state
-    private val level = Nuero.level
     private val talking get() = state.value !is UiState.Idle && state.value !is UiState.Problem
     private lateinit var settings: NueroSettings
     private val checks = MutableStateFlow(0)  // bumped when the owner comes back from a settings screen
@@ -115,7 +105,14 @@ class MainActivity : ComponentActivity() {
                         onVoice = { stage.value = "voice" },
                         onPasskey = { stage.value = "verify" },
                         onHealth = { stage.value = "meals" },
-                        onDone = { stage.value = "talk" })
+                        onShareLog = { shareLog() },
+                        version = version,
+                        onDone = { stage.value = "talk" },
+                        permissions = {
+                            val ask = rememberLauncherForActivityResult(
+                                ActivityResultContracts.RequestMultiplePermissions()) { checks.value++ }
+                            SettingsChecklist { ask.launch(AndroidPhone.PEOPLE_PERMISSIONS) }
+                        })
                     "verify" -> VerifyVoiceScreen(onVerified = { stage.value = "newpasskey" }, onBack = { stage.value = "settings" })
                     "newpasskey" -> PasskeySetupScreen { typed ->
                         NueroService.passkey(settings).set(typed)
@@ -123,13 +120,33 @@ class MainActivity : ComponentActivity() {
                         stage.value = "talk"
                     }
                     else -> Box {
-                        TalkScreen(version)
-                        if (Nuero.scanning.collectAsState().value) {
+                        val scanning by Nuero.scanning.collectAsState()
+                        val found by Nuero.mealReport.collectAsState()
+                        val askingPasskey by PasskeyPrompt.showing.collectAsState()
+                        // The passkey box is on Talk and on the scanner, so the result steps aside for it.
+                        val showResult = found != null && !scanning && !askingPasskey
+                        TalkScreen(covered = scanning || showResult)
+                        if (scanning) {
+                            LaunchedEffect(found) {
+                                if (found == null) return@LaunchedEffect
+                                delay(ANSWER_ON_SCANNER_MS)
+                                Nuero.scanning.value = false
+                            }
                             ScanScreen(this@MainActivity, listening = state.collectAsState().value.let {
                                 it !is UiState.Idle && it !is UiState.Problem },
-                                onTalk = { openScanner() }, onClose = { Nuero.scanning.value = false })
+                                answer = found,
+                                onAnswerTap = { Nuero.scanning.value = false },
+                                onTalk = { openScanner() },
+                                onClose = {
+                                    Nuero.mealReport.value = null
+                                    Nuero.scanning.value = false
+                                })
                         }
-                        Nuero.mealReport.collectAsState().value?.let { report ->
+                        found?.takeIf { showResult }?.let { report ->
+                            DisposableEffect(Unit) {
+                                systemBars(Look.Navy)  // A3 is dark blue edge to edge
+                                onDispose { systemBars(Color.Black) }
+                            }
                             LaunchedEffect(report) { wrongMeal.value = false }  // a new report replaces the old one
                             ResultCard(report, wrong = wrongMeal.collectAsState().value,
                                 onDone = {
@@ -137,7 +154,6 @@ class MainActivity : ComponentActivity() {
                                     Nuero.scanning.value = false
                                 },
                                 onAgain = {
-                                    Nuero.mealReport.value = null
                                     openScanner()
                                 },
                                 onWrong = {
@@ -167,6 +183,7 @@ class MainActivity : ComponentActivity() {
 
     /** Shows the scanner and makes sure a conversation is running, so the pictures reach Gemini. */
     private fun openScanner() {
+        Nuero.mealReport.value = null
         Nuero.scanning.value = true
         NueroLog.info("Food scanner opened")
         if (!talking && has(Manifest.permission.RECORD_AUDIO)) startTalking()
@@ -197,7 +214,12 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }
     }
 
-    /** The three phone settings Nuero's actions need, each switched on once by the owner. */
+    @Suppress("DEPRECATION")
+    private fun systemBars(colour: Color) {
+        window.statusBarColor = colour.toArgb()
+        window.navigationBarColor = colour.toArgb()
+    }
+
     /** Sends Nuero's log (never the key or passkey) to WhatsApp, Gmail... so problems can be fixed without a cable. */
     private fun shareLog() {
         val text = listOf("nuero.log.1", "nuero.log").map { java.io.File(filesDir, it) }.filter { it.exists() }
@@ -209,6 +231,7 @@ class MainActivity : ComponentActivity() {
 
     private fun has(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
+    /** The phone settings Nuero's actions need, each switched on once by the owner. */
     @Composable
     private fun SettingsChecklist(askPeople: () -> Unit) {
         checks.collectAsState().value  // re-read when the owner comes back
@@ -236,9 +259,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun TalkScreen(version: String?) {
+    private fun TalkScreen(covered: Boolean) {
         val current by state.collectAsState()
-        val loudness by level.collectAsState()
         val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startTalking() else state.value = UiState.Problem("Nuero needs the microphone to hear you.")
         }
@@ -254,62 +276,13 @@ class MainActivity : ComponentActivity() {
             }
             Unit
         }
-        Column(
-            modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Drop(current, loudness, onTap)
-            Spacer(Modifier.height(32.dp))
-            Text(
-                when (val s = current) {
-                    UiState.Idle -> "Tap the drop to talk"
-                    UiState.Connecting -> "Connecting..."
-                    UiState.Listening -> "Listening"
-                    UiState.Thinking -> "Thinking..."
-                    UiState.Speaking -> "Speaking"
-                    is UiState.Problem -> s.message
-                },
-                color = if (current is UiState.Problem) Color(0xFFFF8A80) else Color.White,
-                fontSize = 18.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text("Nuero $version", color = Color(0xFF666688), fontSize = 12.sp)
-            PasskeyBar()
-            SettingsChecklist { askPeople.launch(AndroidPhone.PEOPLE_PERMISSIONS) }
-            Spacer(Modifier.height(16.dp))
-            Text("Share log", color = Color(0xFF7777AA), fontSize = 13.sp,
-                modifier = Modifier.padding(8.dp).clickable { shareLog() })
-            Text("Settings", color = Color(0xFF7777AA), fontSize = 13.sp,
-                modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "settings" })
-            Text("Nuero Health", color = Color(0xFF7777AA), fontSize = 13.sp,
-                modifier = Modifier.padding(8.dp).clickable(enabled = !talking) { stage.value = "meals" })
-        }
-    }
-
-    @Composable
-    private fun Drop(current: UiState, loudness: Float, onTap: () -> Unit) {
-        val active = current !is UiState.Idle && current !is UiState.Problem
-        val breathe by rememberInfiniteTransition(label = "breathe").animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "b")
-        val swell by animateFloatAsState(if (active) loudness else 0f, tween(120), label = "swell")
-        // The laptop's water drop with Siri colours inside, swirling faster and glowing with the voice.
-        var seconds by remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(Unit) {
-            var start = 0L
-            while (true) withFrameNanos { now ->
-                if (start == 0L) start = now
-                seconds = (now - start) / 1e9f
-            }
-        }
-        Canvas(
-            modifier = Modifier.size(300.dp).clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap),
-        ) {
-            val level = if (active) 0.15f + 0.85f * swell else 0.05f * breathe
-            drawIntoCanvas { DropPainter.draw(it.nativeCanvas, size.minDimension, seconds, level, grey = current is UiState.Problem) }
-        }
+        TalkLayout(current, covered, healthOn = settings.mealsSetUp,
+            onTalkOrStop = onTap,
+            onScan = {
+                openScanner()
+                if (!has(Manifest.permission.RECORD_AUDIO)) askMic.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onSettings = { stage.value = "settings" })
     }
 
     @Composable

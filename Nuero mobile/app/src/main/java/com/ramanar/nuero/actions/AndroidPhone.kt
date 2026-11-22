@@ -81,9 +81,10 @@ class AndroidPhone(
 
     private fun scanFood(): String {
         if (!com.ramanar.nuero.settings.Settings(context).mealsSetUp) {
-            return "Nuero Health is switched off. The owner can turn it on from the 'Nuero Health' link on Nuero's screen."
+            return "Nuero Health is switched off. The owner can turn it on in Nuero's Settings, under 'Nuero Health'."
         }
         val before = Nuero.framesSent.get()
+        Nuero.mealReport.value = null  // a new scan: the last answer mustn't show on it
         Nuero.scanning.value = true
         if (!Nuero.screenVisible && Settings.canDrawOverlays(context)) runCatching {
             context.startActivity(Intent(context, com.ramanar.nuero.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -100,8 +101,7 @@ class AndroidPhone(
     private fun reportMeal(args: JSONObject, owner: Boolean): String = when (val result = com.ramanar.nuero.health.MealReports.parse(args)) {
         is com.ramanar.nuero.health.ReportResult.Problem -> result.say
         is com.ramanar.nuero.health.ReportResult.Ok -> {
-            Nuero.scanning.value = false  // the camera closes and the result card appears
-            Nuero.mealReport.value = result.report
+            Nuero.mealReport.value = result.report  // the scanner shows the short answer, then the result card follows
             if (owner) {
                 val settings = com.ramanar.nuero.settings.Settings(context)
                 val meal = com.ramanar.nuero.health.MealTimes.mealAt(settings.mealTimes, java.time.LocalDateTime.now())

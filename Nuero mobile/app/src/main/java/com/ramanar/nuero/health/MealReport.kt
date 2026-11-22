@@ -14,6 +14,19 @@ data class MealReport(
     val tomorrow: List<Pair<String, String>>,  // ("Breakfast", "2 ragi dosa + 1 cup sambar"), ...
 ) {
     val band: String get() = MealReports.band(healthPercent)
+
+    /** "Apple and banana", "Idli, sambar and vada". */
+    val foodsText: String get() = sentenceCase(
+        if (foods.size < 2) foods.joinToString() else foods.dropLast(1).joinToString(", ") + " and " + foods.last())
+
+    /** The scanner's short answer: "Apple and banana, 95%." and, on the next line, "Add some protein." */
+    val shortLine: String get() {
+        val first = "$foodsText, $healthPercent%."
+        val change = sentenceCase(improve.trim().trimEnd('.'))
+        return if (change.isEmpty()) first else "$first\n$change."
+    }
+
+    private fun sentenceCase(text: String) = text.replaceFirstChar { it.uppercase() }
 }
 
 sealed class ReportResult {
