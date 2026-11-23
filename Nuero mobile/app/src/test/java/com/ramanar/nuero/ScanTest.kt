@@ -77,4 +77,29 @@ class ScanTest {
         assertTrue(rules.contains("call scan_food"))
         assertTrue(rules.contains("Hold it a little closer, sir."))
     }
+
+    @Test
+    fun aButtonScanAsksGeminiFromTheSecondPicture() {
+        val n = com.ramanar.nuero.health.ScanNudge()
+        assertEquals(null, n.onFrame(1, byVoice = false, answered = false))
+        assertEquals(com.ramanar.nuero.health.ScanNudge.NOW, n.onFrame(1, byVoice = false, answered = false))
+        // Nuero was talking, so it wasn't sent: offered again with the next picture.
+        assertEquals(com.ramanar.nuero.health.ScanNudge.NOW, n.onFrame(1, byVoice = false, answered = false))
+        n.sent()
+        repeat(3) { assertEquals(null, n.onFrame(1, byVoice = false, answered = false)) }  // pictures 4 to 6
+        assertEquals(com.ramanar.nuero.health.ScanNudge.NOW, n.onFrame(1, byVoice = false, answered = false))  // 7th
+        n.sent()
+        repeat(10) { assertEquals(null, n.onFrame(1, byVoice = false, answered = false)) }  // never a third time
+    }
+
+    @Test
+    fun aVoiceScanOnlyAsksOnceMoreAndAnAnswerStopsIt() {
+        val n = com.ramanar.nuero.health.ScanNudge()
+        repeat(6) { assertEquals(null, n.onFrame(1, byVoice = true, answered = false)) }
+        assertEquals(com.ramanar.nuero.health.ScanNudge.NOW, n.onFrame(1, byVoice = true, answered = false))
+        n.sent()
+        // "Scan again" is a new scan; once the answer is in, nothing more is asked.
+        assertEquals(null, n.onFrame(2, byVoice = false, answered = false))
+        assertEquals(null, n.onFrame(2, byVoice = false, answered = true))
+    }
 }

@@ -249,6 +249,18 @@ class Conversation(
         if (oops) guard!!.sayOops { finish(Outcome.INTRUDER) } else finish(Outcome.INTRUDER)
     }
 
+    /**
+     * Nuero itself asks Gemini something (the food scanner: "judge the picture now"), only while nobody is
+     * talking. No person spoke it, so its answer isn't voice-checked; the next real sentence still is.
+     */
+    fun nudge(text: String): Boolean {
+        if (ended || answering || holding || player.isBusy() || speechMs > 0 || heard.isNotEmpty()) return false
+        turnChecked = true
+        lastActivity = clock()
+        send(LiveProtocol.text(text))
+        return true
+    }
+
     /** Called about once a second. */
     fun tick() {
         if (holding) lastActivity = clock()  // waiting for a voice check or the passkey: not quiet

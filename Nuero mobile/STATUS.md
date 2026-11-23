@@ -9,5 +9,6 @@
 - ✅ Step 5: hands-free "Hey Nuero" (Settings → Hands-free)
 - ✅ Step 6: polish (water drop, Bluetooth, lock screen, offline, Settings, change passkey)
 - ⏳ New design, confirmed 22 Nov: Talk B1, Food scan B2, Result A3
+- ⏳ Normal / Personal switch (top corner) and food result in 2-3 s
 
 ✅ done and tested on the phone · ⏳ built, waiting for the owner's test · ⬜ not built yet

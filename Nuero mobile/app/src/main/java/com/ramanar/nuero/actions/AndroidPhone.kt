@@ -85,6 +85,7 @@ class AndroidPhone(
         }
         val before = Nuero.framesSent.get()
         Nuero.mealReport.value = null  // a new scan: the last answer mustn't show on it
+        Nuero.newScan(byVoice = true)
         Nuero.scanning.value = true
         if (!Nuero.screenVisible && Settings.canDrawOverlays(context)) runCatching {
             context.startActivity(Intent(context, com.ramanar.nuero.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

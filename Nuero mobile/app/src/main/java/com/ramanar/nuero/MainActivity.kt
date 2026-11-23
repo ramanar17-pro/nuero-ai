@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private val checks = MutableStateFlow(0)  // bumped when the owner comes back from a settings screen
     private val stage = MutableStateFlow("talk")
     private val wrongMeal = MutableStateFlow(false)  // "That's wrong" was tapped on the meal card
+    private val personalMode = MutableStateFlow(false)  // Settings.voiceMode, shown on the Talk screen
 
     /** First-time setup in order: Gemini key, passkey, voice; then the drop. Health is opened only from its link. */
     private fun nextStage() = when {
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
         runCatching { Reminders.schedule(this) }  // make sure the next reminder's alarm is armed
         runCatching { MealAlarm.schedule(this) }  // and the next meal's
         if (settings.isSetUp && settings.passkeyHash != null) NueroService.listen(this)  // hands-free, if chosen
+        personalMode.value = settings.personal
         stage.value = nextStage()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         setContent {
@@ -184,9 +186,34 @@ class MainActivity : ComponentActivity() {
     /** Shows the scanner and makes sure a conversation is running, so the pictures reach Gemini. */
     private fun openScanner() {
         Nuero.mealReport.value = null
+        Nuero.newScan(byVoice = false)
         Nuero.scanning.value = true
         NueroLog.info("Food scanner opened")
         if (!talking && has(Manifest.permission.RECORD_AUDIO)) startTalking()
+    }
+
+    /**
+     * The Normal / Personal switch. To Personal at once; back to Normal only with the typed passkey, so
+     * someone else can't just tap their way past Personal mode.
+     */
+    private fun changeMode(personal: Boolean) {
+        if (personal || settings.passkeyHash == null) {
+            setMode(personal)
+            return
+        }
+        Thread({
+            val typed = PasskeyPrompt.ask() ?: return@Thread
+            when (NueroService.passkey(settings).check(typed)) {
+                com.ramanar.nuero.voice.Passkey.Result.OK -> runOnUiThread { setMode(false) }
+                else -> NueroLog.info("Normal mode: wrong passkey, still Personal")
+            }
+        }, "nuero-mode").start()
+    }
+
+    private fun setMode(personal: Boolean) {
+        settings.voiceMode = if (personal) NueroSettings.PERSONAL else NueroSettings.NORMAL
+        personalMode.value = personal
+        NueroLog.info(if (personal) "Personal mode: only the owner's voice" else "Normal mode: any voice")
     }
 
     private fun startTalking() {
@@ -282,7 +309,9 @@ class MainActivity : ComponentActivity() {
                 openScanner()
                 if (!has(Manifest.permission.RECORD_AUDIO)) askMic.launch(Manifest.permission.RECORD_AUDIO)
             },
-            onSettings = { stage.value = "settings" })
+            onSettings = { stage.value = "settings" },
+            personal = personalMode.collectAsState().value,
+            onMode = ::changeMode)
     }
 
     @Composable

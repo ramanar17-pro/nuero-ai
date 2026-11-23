@@ -197,8 +197,9 @@ class NueroService : Service() {
         }.onFailure { NueroLog.info("Orb over the lock screen failed: ${it.javaClass.simpleName}") }
     }
 
+    /** Normal mode: any voice counts. Personal mode: only the owner's. */
     private fun isOwner(pcm: ByteArray): Boolean {
-        if (!VoiceEngine.hasVoiceprint || !VoiceEngine.modelsReady) return true
+        if (!settings.personal || !VoiceEngine.hasVoiceprint || !VoiceEngine.modelsReady) return true
         return VoiceLock(VoiceEngine::embed, VoiceEngine::voiceprint, NueroLog::info).isOwner(pcm)
     }
 
@@ -229,7 +230,7 @@ class NueroService : Service() {
             },
             onState = ::onState,
             onLevel = { Nuero.level.value = it },
-            passkey = passkey(settings),
+            passkey = if (settings.personal) passkey(settings) else null,  // normal mode: no voice check at all
             showScreen = {
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },

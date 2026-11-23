@@ -153,4 +153,39 @@ class VoiceRulesTest {
         assertTrue(guard.checks.isEmpty())
         assertEquals(listOf(Outcome.TURN_OFF), outcomes)
     }
+
+    @Test
+    fun normalModeAnswersAnyVoiceWithNoCheck() {
+        // Normal mode (owner's choice, 23 Nov): no guard, so nothing waits for a voice check.
+        val c = Conversation({ sent += it }, player, { 0L }, {}, { outcomes += it },
+            runTool = { name, _, _, reply -> ran += name; reply(ToolResult("Done.")) })
+        c.say("see my food")
+        c.answer(Event.ToolCall("1", "scan_food", JSONObject()))
+        assertEquals(listOf("scan_food"), ran)
+        assertTrue(c.ownerVoice)  // meals are logged
+        assertTrue(outcomes.isEmpty())
+    }
+
+    @Test
+    fun nuerosOwnAskAboutTheFoodIsNotVoiceChecked() {
+        val guard = FakeGuard(owner = false)
+        val c = talk(guard)
+        assertTrue(c.nudge("Look at the latest scanner picture now."))
+        assertTrue(sent.last().contains("Look at the latest scanner picture now."))
+        c.answer(Event.ToolCall("1", "report_meal", JSONObject()))
+        assertEquals(listOf("report_meal"), ran)
+        assertTrue(guard.checks.isEmpty())
+        assertFalse(c.ownerVoice)  // nobody was recognised, so the meal isn't logged as the owner's
+        c.answer(Event.TurnComplete)
+        c.say("what should I eat tomorrow")  // the next real sentence is still checked
+        c.answer(Event.Audio(byteArrayOf(1, 2)))
+        assertEquals(listOf(true), guard.checks)
+    }
+
+    @Test
+    fun noAskWhileSomeoneIsTalking() {
+        val c = talk(FakeGuard(owner = true))
+        repeat(5) { c.onMic(speech) }
+        assertFalse(c.nudge("Look at the latest scanner picture now."))
+    }
 }

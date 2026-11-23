@@ -83,7 +83,19 @@ class Settings(context: Context) {
         get() = prefs.getString("language", "auto") ?: "auto"
         set(value) = prefs.edit().putString("language", value).apply()
 
-    private companion object {
-        const val FILE = "nuero_settings"
+    /**
+     * "normal": Nuero answers any voice. "personal": only the owner's voice (others type the passkey).
+     * Owner's choice, 23 Nov: normal by default, switched with the button at the top of the Talk screen.
+     */
+    var voiceMode: String
+        get() = prefs.getString("voice_mode", NORMAL) ?: NORMAL
+        set(value) = prefs.edit().putString("voice_mode", value).apply()
+
+    val personal: Boolean get() = voiceMode == PERSONAL
+
+    companion object {
+        private const val FILE = "nuero_settings"
+        const val NORMAL = "normal"
+        const val PERSONAL = "personal"
     }
 }

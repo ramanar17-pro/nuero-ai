@@ -114,7 +114,7 @@ fun ScanScreen(
                     ScanOverlay(moving = answer == null)
                     // Low light: the torch.
                     Box(
-                        Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 16.dp).height(48.dp)
+                        Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 24.dp).height(48.dp)
                             .clip(CircleShape).background(Color.Black).border(1.dp, Look.ScanLine, CircleShape)
                             .clickable(role = Role.Button) {
                                 torch = !torch
@@ -128,7 +128,7 @@ fun ScanScreen(
                         color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).padding(32.dp))
                 }
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 16.dp).size(48.dp)
+                    Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 24.dp).size(48.dp)
                         .clip(CircleShape).background(Color.Black).border(1.dp, Look.ScanLine, CircleShape)
                         .clickable(role = Role.Button, onClickLabel = "Close scanner", onClick = onClose)
                         .semantics { contentDescription = "Close scanner" },
@@ -262,7 +262,7 @@ private fun ScanOverlay(moving: Boolean) {
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Reverse), label = "line")
     Canvas(Modifier.fillMaxSize()) {
-        val top = 76.dp.toPx()  // below the Torch and close buttons
+        val top = 84.dp.toPx()  // below the Torch and close buttons
         val room = size.height - top - 8.dp.toPx()
         val side = minOf(304.dp.toPx(), size.width - 56.dp.toPx(), room)
         if (side <= 0f) return@Canvas

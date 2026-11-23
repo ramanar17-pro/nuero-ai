@@ -45,3 +45,45 @@ class FrameGate(private val everyMs: Long = ScanFrames.EVERY_MS, private val clo
         return true
     }
 }
+
+/**
+ * Gemini Live only answers after someone speaks, so a scanner opened by a button or a meal reminder used to wait
+ * (real log, 13-23 Nov: no answer at all after meal reminders, or 27 s later). Nuero asks it to judge the picture
+ * itself: from the 2nd picture of a scan (the 1st is often blurred while the camera focuses), and once more from
+ * the [AGAIN]th if no answer came. A scan opened by voice (scan_food) already told Gemini, so only the second ask.
+ * An ask that couldn't be sent (Nuero was talking) is offered again with the next picture.
+ */
+class ScanNudge {
+    private var scan = -1
+    private var frames = 0
+    private var asked = 0
+
+    /** One more picture of scan [scanId] reached Gemini: the text to ask now, or null. Call [sent] if it went. */
+    @Synchronized
+    fun onFrame(scanId: Int, byVoice: Boolean, answered: Boolean): String? {
+        if (scanId != scan) {
+            scan = scanId
+            frames = 0
+            asked = if (byVoice) 1 else 0
+        }
+        frames++
+        if (answered) return null
+        return when {
+            asked == 0 && frames >= FIRST -> NOW
+            asked == 1 && frames >= AGAIN -> NOW
+            else -> null
+        }
+    }
+
+    @Synchronized
+    fun sent() {
+        asked++
+    }
+
+    companion object {
+        const val FIRST = 2
+        const val AGAIN = 7
+        const val NOW = "Look at the latest scanner picture now. If you can see food, call report_meal straight " +
+            "away, before saying anything. If you can't see it clearly, say only 'Hold it a little closer, sir.'"
+    }
+}

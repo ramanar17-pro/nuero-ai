@@ -93,7 +93,7 @@ object Tools {
 
     private const val HEALTH_RULES = "Nuero Health: for 'see my food', 'scan my food' or 'is this healthy?' call scan_food. " +
         "While the scanner is open, pictures of the owner's food arrive about once a second. As soon as you can see " +
-        "the food clearly, call report_meal (don't wait to be asked); if it isn't clear, say 'Hold it a little closer, sir.' " +
+        "the food clearly, call report_meal at once, before saying anything (don't wait to be asked, and don't say 'let me see'); if it isn't clear, say 'Hold it a little closer, sir.' " +
         "If the picture is dark, suggest the torch button on the scanner. Be quick: for a big plate or several dishes, " +
         "report what you can see in the first clear picture; the owner can tap Scan again. " +
         "Name Indian and Tamil dishes properly: idli, dosa, pongal, sambar, rasam, kootu, poriyal, biryani, parotta. " +

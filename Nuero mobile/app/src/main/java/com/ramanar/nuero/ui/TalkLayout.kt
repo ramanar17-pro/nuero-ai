@@ -29,6 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,12 +56,14 @@ fun TalkLayout(
     onTalkOrStop: () -> Unit,
     onScan: () -> Unit,
     onSettings: () -> Unit,
+    personal: Boolean = false,
+    onMode: (personal: Boolean) -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().displayCutoutPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (!covered) TalkContent(state, healthOn, onTalkOrStop, onScan, onSettings)  // covered: no second orb drawn
+        if (!covered) TalkContent(state, healthOn, onTalkOrStop, onScan, onSettings, personal, onMode)  // covered: no second orb drawn
     }
 }
 
@@ -69,10 +74,16 @@ private fun ColumnScope.TalkContent(
     onTalkOrStop: () -> Unit,
     onScan: () -> Unit,
     onSettings: () -> Unit,
+    personal: Boolean,
+    onMode: (Boolean) -> Unit,
 ) {
     val active = state !is UiState.Idle && state !is UiState.Problem
     val askingPasskey by PasskeyPrompt.showing.collectAsState()
-    Text("Nuero", color = Look.Grey, fontSize = 16.sp, modifier = Modifier.padding(top = 24.dp))
+    Box(Modifier.fillMaxWidth().padding(top = 16.dp, start = 16.dp, end = 16.dp).height(40.dp)) {
+        Text("Nuero", color = Look.Grey, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
+        // Can't change during a conversation, like Settings.
+        ModeSwitch(personal, enabled = !active && !askingPasskey, onMode, Modifier.align(Alignment.CenterEnd))
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1.3f), contentAlignment = Alignment.Center) {
         val diameter = minOf(248.dp, maxWidth * 0.72f, maxHeight * 0.9f)
         LiveOrb(diameter, Modifier.clickable(
@@ -131,6 +142,23 @@ private fun RoundButton(
             LineIcon(icon, if (main) Color.Black else Color.White, if (filledIcon) 22.dp else 26.dp, filledIcon)
         }
         Text(label, color = Look.Soft, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+/** Top corner: "Normal" answers any voice, "Personal" only the owner's. */
+@Composable
+private fun ModeSwitch(personal: Boolean, enabled: Boolean, onMode: (Boolean) -> Unit, modifier: Modifier) {
+    Row(modifier.alpha(if (enabled) 1f else 0.4f).border(1.dp, Look.Line, CircleShape).padding(3.dp)) {
+        for ((label, isPersonal) in listOf("Normal" to false, "Personal" to true)) {
+            val on = personal == isPersonal
+            Box(
+                Modifier.clip(CircleShape).background(if (on) Color.White else Color.Transparent)
+                    .clickable(enabled = enabled && !on, role = Role.Button) { onMode(isPersonal) }
+                    .semantics { contentDescription = "$label mode" + if (on) ", on" else "" }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = if (on) Color.Black else Look.Soft, fontSize = 12.sp, maxLines = 1) }
+        }
     }
 }
 

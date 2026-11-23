@@ -100,7 +100,7 @@ fun ResultCard(report: MealReport, wrong: Boolean, onDone: () -> Unit, onAgain: 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("That's wrong", Look.Raised, Color.White, Modifier.weight(1f), onWrong)
             Pill("Scan again", Look.Raised, Color.White, Modifier.weight(1f), onAgain)
-            Pill("Done", Look.Glow, Look.Navy, Modifier.weight(1f), onDone)
+            Pill("Done", Look.Glow, Look.Navy, Modifier.weight(1f), onDone, bold = true)
         }
     }
 }
@@ -117,14 +117,14 @@ private fun NoteCard(label: String, text: String, colour: Color, modifier: Modif
 }
 
 @Composable
-private fun Pill(label: String, back: Color, front: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun Pill(label: String, back: Color, front: Color, modifier: Modifier, onClick: () -> Unit, bold: Boolean = false) {
     Button(
         onClick = onClick,
         modifier = modifier.height(56.dp),
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(containerColor = back, contentColor = front),
         contentPadding = PaddingValues(horizontal = 4.dp),
-    ) { Text(label, fontSize = 13.sp, maxLines = 1) }
+    ) { Text(label, fontSize = 13.sp, fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal, maxLines = 1) }
 }
 
 @Composable

@@ -68,6 +68,7 @@ class Session(
     private var mic: Mic? = null
     private var speaker: Speaker? = null
     private var talk: Conversation? = null
+    private val nudge = com.ramanar.nuero.health.ScanNudge()
     @Volatile private var finished = false
 
     fun start() {
@@ -216,7 +217,18 @@ class Session(
             }
         }, onLevel = onLevel).also { it.start() }
         Nuero.sendFrame = { jpeg ->  // food scanner
-            post { if (!finished && socket?.send(LiveProtocol.video(jpeg)) == true) Nuero.framesSent.incrementAndGet() }
+            post {
+                if (!finished && socket?.send(LiveProtocol.video(jpeg)) == true) {
+                    Nuero.framesSent.incrementAndGet()
+                    // Don't wait for someone to speak: ask Gemini to judge the picture now (owner: 2-3 s, 23 Nov).
+                    nudge.onFrame(Nuero.scanId.get(), Nuero.scanByVoice, Nuero.mealReport.value != null)?.let {
+                        if (talk?.nudge(it) == true) {
+                            nudge.sent()
+                            NueroLog.info("Asked Gemini to judge the food")
+                        }
+                    }
+                }
+            }
         }
         onState(UiState.Listening)
     }
