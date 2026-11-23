@@ -22,6 +22,7 @@ import com.ramanar.nuero.UiState
 import com.ramanar.nuero.audio.Speaker
 import com.ramanar.nuero.memory.Reminders
 import com.ramanar.nuero.settings.Settings
+import com.ramanar.nuero.ui.FloatingDrop
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -30,7 +31,8 @@ object MealAlarm {
     /** Opens Nuero with the food scanner (meal alarm and notification tap). */
     const val SCAN = "com.ramanar.nuero.SCAN"
 
-    fun scanIntent(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(SCAN, true)
+    /** Only the scanner opens, not Nuero's app (owner, 23 Nov); its close mark goes back to the phone. */
+    fun scanIntent(context: Context): Intent = ScanActivity.intent(context)
 
     private var shared: MealLog? = null
 
@@ -100,9 +102,8 @@ class MealService : Service() {
                 log.announced(meal.name, open.second.toLocalDate())  // "not scanned" until a scan that day
                 val plan = log.planFor(meal.name, open.second.toLocalDate())
                 getSystemService(NotificationManager::class.java).notify(5, notification("Nuero", MealTimes.notice(meal)))
-                if (android.provider.Settings.canDrawOverlays(this)) runCatching {
-                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+                // The greeting is spoken with the floating drop, without opening the app.
+                if (android.provider.Settings.canDrawOverlays(this)) runCatching { FloatingDrop.show(this) { } }
                 val speaker = Speaker(onLevel = { Nuero.level.value = it })
                 try {
                     Nuero.state.value = UiState.Speaking
@@ -119,7 +120,8 @@ class MealService : Service() {
                 NueroLog.info("Meal reminder said: ${meal.name}")
                 // Then the scanner opens and a conversation starts, so the owner can show the plate and talk.
                 if (android.provider.Settings.canDrawOverlays(this)) runCatching {
-                    startActivity(MealAlarm.scanIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    FloatingDrop.hide(this)
+                    startActivity(MealAlarm.scanIntent(this))
                 }
             }
             MealAlarm.schedule(this)

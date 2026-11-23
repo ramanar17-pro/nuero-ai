@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
         settings = NueroSettings(this)
         runCatching { Reminders.schedule(this) }  // make sure the next reminder's alarm is armed
         runCatching { MealAlarm.schedule(this) }  // and the next meal's
-        if (settings.isSetUp && settings.passkeyHash != null) NueroService.listen(this)  // hands-free, if chosen
+        if (settings.isSetUp && settings.passkeyHash != null) startHandsFree()
         personalMode.value = settings.personal
         stage.value = nextStage()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
@@ -122,7 +122,9 @@ class MainActivity : ComponentActivity() {
                         stage.value = "talk"
                     }
                     else -> Box {
-                        val scanning by Nuero.scanning.collectAsState()
+                        val scanningAnywhere by Nuero.scanning.collectAsState()
+                        val scanAlone by com.ramanar.nuero.health.ScanActivity.open.collectAsState()
+                        val scanning = scanningAnywhere && !scanAlone  // the scanner on its own has the camera
                         val found by Nuero.mealReport.collectAsState()
                         val askingPasskey by PasskeyPrompt.showing.collectAsState()
                         // The passkey box is on Talk and on the scanner, so the result steps aside for it.
@@ -214,6 +216,21 @@ class MainActivity : ComponentActivity() {
         settings.voiceMode = if (personal) NueroSettings.PERSONAL else NueroSettings.NORMAL
         personalMode.value = personal
         NueroLog.info(if (personal) "Personal mode: only the owner's voice" else "Normal mode: any voice")
+    }
+
+    /** Hands-free "Hey Nuero", if chosen; its 40 MB model is downloaded first if needed (on by default now). */
+    private fun startHandsFree() {
+        if (settings.listeningMode == com.ramanar.nuero.wake.ListeningMode.OFF) return
+        com.ramanar.nuero.wake.Vosk.init(this)
+        if (com.ramanar.nuero.wake.Vosk.ready) {
+            NueroService.listen(this)
+            return
+        }
+        Thread({
+            runCatching { com.ramanar.nuero.wake.Vosk.download { } }
+                .onSuccess { NueroService.listen(applicationContext) }
+                .onFailure { NueroLog.info("Hands-free model download failed: ${it.javaClass.simpleName}") }
+        }, "nuero-vosk-download").start()
     }
 
     private fun startTalking() {

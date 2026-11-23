@@ -67,6 +67,17 @@
             </intent-filter>
         </activity>
 
+        <!-- The food scanner on its own: meal reminders and "see my food" with the app closed -->
+        <activity
+            android:name=".health.ScanActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.ramanar.nuero.scan"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.Nuero" />
+
         <!-- The orb over the lock screen after "Hey Nuero" -->
         <activity
             android:name=".ui.OrbActivity"

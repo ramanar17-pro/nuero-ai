@@ -5,6 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -79,20 +88,20 @@ private fun ColumnScope.TalkContent(
 ) {
     val active = state !is UiState.Idle && state !is UiState.Problem
     val askingPasskey by PasskeyPrompt.showing.collectAsState()
-    Box(Modifier.fillMaxWidth().padding(top = 16.dp, start = 16.dp, end = 16.dp).height(40.dp)) {
+    Box(Modifier.fillMaxWidth().padding(top = 16.dp, start = 12.dp, end = 12.dp).height(36.dp)) {
         Text("Nuero", color = Look.Grey, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
         // Can't change during a conversation, like Settings.
-        ModeSwitch(personal, enabled = !active && !askingPasskey, onMode, Modifier.align(Alignment.CenterEnd))
+        ModeSwitch(personal, enabled = !active && !askingPasskey, onMode, Modifier.align(Alignment.TopEnd))
     }
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1.3f), contentAlignment = Alignment.Center) {
-        val diameter = minOf(248.dp, maxWidth * 0.72f, maxHeight * 0.9f)
+        val diameter = minOf(196.dp, maxWidth * 0.56f, maxHeight * 0.8f)  // owner, 23 Nov: a little smaller
         LiveOrb(diameter, Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTalkOrStop))
     }
     ArcOfLight()
     Text(
         when (state) {
-            UiState.Idle -> "Tap the drop to talk"
+            UiState.Idle -> "Tap to talk"
             UiState.Connecting -> "Connecting..."
             UiState.Listening -> "Listening"
             UiState.Thinking -> "Thinking..."
@@ -110,54 +119,75 @@ private fun ColumnScope.TalkContent(
         Spacer(Modifier.height(16.dp))
     } else {
         Spacer(Modifier.weight(0.4f))
+        // No Talk button (owner, 23 Nov): tapping the orb talks and stops.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 20.dp),
-            horizontalArrangement = if (healthOn) Arrangement.SpaceBetween else Arrangement.SpaceEvenly,
+            modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            if (healthOn) RoundButton("Scan food", Icons24.SCAN, onClick = onScan)
-            RoundButton(if (active) "Stop" else "Talk", if (active) Icons24.STOP else Icons24.MIC,
-                main = true, filledIcon = active, onClick = onTalkOrStop)
+            if (healthOn) BubbleButton("Scan food", Icons24.SCAN, onClick = onScan)
             // Settings can't open during a conversation: the passkey box lives on this screen.
-            RoundButton("Settings", Icons24.SETTINGS, enabled = !active, onClick = onSettings)
+            BubbleButton("Settings", Icons24.SETTINGS, enabled = !active, onClick = onSettings)
         }
     }
 }
 
+/**
+ * Scan food and Settings, made like little Nuero orbs (owner, 23 Nov): light yellow and pale green lights
+ * turning inside, a faded blue glow around the edge, and a small bubble-like swell while pressed.
+ */
 @Composable
-private fun RoundButton(
-    label: String,
-    icon: String,
-    main: Boolean = false,
-    filledIcon: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
+private fun BubbleButton(label: String, icon: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val grow by animateFloatAsState(if (pressed) 1.12f else 1f,
+        spring(dampingRatio = 0.45f, stiffness = 500f), label = "bubble")
+    val turn by rememberInfiniteTransition(label = "turn").animateFloat(
+        initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "spin")
     Column(
-        modifier = Modifier.width(76.dp).alpha(if (enabled) 1f else 0.4f)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        modifier = Modifier.width(84.dp).alpha(if (enabled) 1f else 0.4f)
+            .clickable(enabled = enabled, interactionSource = press, indication = null, role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val circle = if (main) Modifier.background(Color.White, CircleShape) else Modifier.border(1.dp, Look.Line, CircleShape)
-        Box(Modifier.size(60.dp).then(circle), contentAlignment = Alignment.Center) {
-            LineIcon(icon, if (main) Color.Black else Color.White, if (filledIcon) 22.dp else 26.dp, filledIcon)
+        Box(Modifier.size(68.dp).scale(grow), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val c = center
+                val r = size.minDimension / 2 * 0.80f
+                // the faded blue glow outside, like the big orb's
+                drawCircle(Brush.radialGradient(listOf(Color(0x664A8DFF), Color(0x334A8DFF), Color.Transparent),
+                    c, size.minDimension / 2), size.minDimension / 2, c)
+                // the water
+                drawCircle(Brush.radialGradient(listOf(Color(0xFF2B4F7A), Color(0xFF13284A)), c, r), r, c)
+                // the turning lights: light yellow and pale green
+                for ((colour, phase) in listOf(Color(0xFFFFF3A0) to 0f, Color(0xFFBDF5C6) to Math.PI.toFloat())) {
+                    val p = Offset(c.x + r * 0.38f * kotlin.math.cos(turn + phase), c.y + r * 0.38f * kotlin.math.sin(turn + phase))
+                    drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = 0.85f), colour.copy(alpha = 0f)), p, r * 0.9f), r, c)
+                }
+                // a faded blue edge
+                drawCircle(Brush.radialGradient(listOf(Color.Transparent, Color(0x004A8DFF), Color(0xAA6FA8FF)),
+                    c, r), r, c, style = Stroke(1.5.dp.toPx()))
+                // a small reflection, top-left
+                drawCircle(Color.White.copy(alpha = 0.55f), r * 0.12f, Offset(c.x - r * 0.42f, c.y - r * 0.45f))
+            }
+            LineIcon(icon, Color(0xFF0B1426), 24.dp)
         }
-        Text(label, color = Look.Soft, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 10.dp))
+        Text(label, color = Look.Soft, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
 /** Top corner: "Normal" answers any voice, "Personal" only the owner's. */
 @Composable
 private fun ModeSwitch(personal: Boolean, enabled: Boolean, onMode: (Boolean) -> Unit, modifier: Modifier) {
-    Row(modifier.alpha(if (enabled) 1f else 0.4f).border(1.dp, Look.Line, CircleShape).padding(3.dp)) {
+    Row(modifier.alpha(if (enabled) 1f else 0.4f).border(0.5.dp, Look.Line, CircleShape).padding(2.dp)) {
         for ((label, isPersonal) in listOf("Normal" to false, "Personal" to true)) {
             val on = personal == isPersonal
             Box(
                 Modifier.clip(CircleShape).background(if (on) Color.White else Color.Transparent)
                     .clickable(enabled = enabled && !on, role = Role.Button) { onMode(isPersonal) }
                     .semantics { contentDescription = "$label mode" + if (on) ", on" else "" }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) Color.Black else Look.Soft, fontSize = 12.sp, maxLines = 1) }
+            ) { Text(label, color = if (on) Color.Black else Look.Soft, fontSize = 10.sp, maxLines = 1) }
         }
     }
 }

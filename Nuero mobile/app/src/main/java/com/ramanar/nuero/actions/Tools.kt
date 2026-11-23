@@ -80,13 +80,19 @@ object Tools {
                 "good" to str("What's healthy about it, one short sentence."),
                 "improve" to str("What to change, one short sentence."),
                 "calories" to int("Rough estimate for the whole plate."),
-                "tomorrow" to str("Tomorrow's menu, one short list per meal: 'Breakfast: 2 ragi dosa + 1 cup sambar; " +
-                    "Lunch: brown rice, dal and salad; Dinner: 2 chapati with paneer'."),
+                "tomorrow" to str("Tomorrow's menu in order, one short list per meal, with raw, no-oil no-boil and normal " +
+                    "home food: 'Breakfast: soaked ragi flakes with jaggery and coconut + 1 banana; Lunch: brown rice, " +
+                    "dal and raw vegetable salad; Snack: sprout salad; Dinner: 2 chapati with light paneer curry'."),
             ),
             listOf("foods", "health_percent", "tomorrow")),
         Tool("food_plan", "Read the owner's saved food plan: today's (made yesterday) and tomorrow's. For 'what should " +
             "I eat tomorrow?', 'what's my plan for dinner?', 'naalaikku enna saapidalam?'.",
             mapOf("meal" to str("breakfast, lunch, snack or dinner; empty for all."))),
+        Tool("find_healthy_meals", "Search websites for healthy meal ideas and recipes, to suggest food. For 'suggest " +
+            "a healthy meal', 'what should I eat?', 'give me a no oil no boil recipe', 'healthy dinner ideas', " +
+            "'enna saapidalam?'.",
+            mapOf("search" to str("A short search, e.g. 'no oil no boil breakfast', 'raw vegetable salad', " +
+                "'ragi dinner low oil', 'paneer light dinner'.")), listOf("search")),
         Tool("food_summary", "How healthy the owner ate: average score, best and lowest meals. For 'how healthy did I " +
             "eat this week?'.", mapOf("days" to int("How many days back, 7 for a week."))),
     )
@@ -101,12 +107,18 @@ object Tools {
         "fibre is better; more protein (dal, eggs, paneer, fish, chicken, sprouts) is better; whole grains (millets, ragi, " +
         "brown rice, chapati) score better than refined ones (maida, large amounts of white rice); deep-fried food, sugar, " +
         "sweets, bakery items and sugary drinks lower it; compare the portion with a normal plate. " +
-        "Tomorrow's menu: one short list per meal with simple portions, foods easy to get at home in Tamil Nadu, filling " +
-        "today's gaps (no vegetables today, more tomorrow; fried today, lighter tomorrow). " +
+        "Tomorrow's menu: in order Breakfast; Lunch; Snack; Dinner, one short list each with simple portions, home " +
+        "food easy to get in Tamil Nadu, filling today's gaps (no vegetables today, more tomorrow; fried or heavy " +
+        "today, lighter tomorrow). Mix three kinds of food every day: raw food (fruit, sprouts, raw vegetable salads, " +
+        "soaked nuts, coconut, tender coconut, juice of amla or cucumber), no-oil no-boil dishes (soaked aval or ragi " +
+        "flakes with jaggery and coconut, sprout salad, vegetable kosambari, fruit and nut bowls, banana-stem juice) " +
+        "and normal cooked home food with little oil. Keep portions light (e.g. 2 chapati, not 3). Always suggest " +
+        "home food; never suggest ordering food from outside. " +
         "After report_meal, say ONE short sentence: the food, the percent and the one change to make (e.g. 'Sir, idli " +
         "and sambar, 78 percent; add some vegetables.'), then 'Tomorrow's plan is on your screen.' Read the menu aloud " +
         "only if asked. If the owner says it's wrong, ask what it really was and call report_meal again. For the saved " +
-        "plan call food_plan; for 'how healthy did I eat' call food_summary. Keep every food answer to one or two short " +
+        "plan call food_plan; for 'how healthy did I eat' call food_summary. For new healthy meal ideas or recipes call " +
+        "find_healthy_meals and suggest 2 or 3 dishes in order (raw, no-oil no-boil or normal home food). Keep every food answer to one or two short " +
         "sentences. " +
         "Scores are guidance, not medical advice."
 
@@ -133,7 +145,7 @@ object Tools {
     }
 
     /** With the phone locked only questions are answered; actions wait until it's unlocked. */
-    private val LOCKED_OK = setOf("get_weather", "recall_memory", "food_plan", "food_summary", "turn_off")
+    private val LOCKED_OK = setOf("get_weather", "recall_memory", "food_plan", "food_summary", "find_healthy_meals", "turn_off")
 
     fun allowedWhenLocked(name: String) = name in LOCKED_OK
 

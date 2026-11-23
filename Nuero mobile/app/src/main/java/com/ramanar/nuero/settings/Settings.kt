@@ -73,10 +73,19 @@ class Settings(context: Context) {
         get() = prefs.getString("last_meal_said", "") ?: ""
         set(value) = prefs.edit().putString("last_meal_said", value).commit().let { }
 
-    /** Hands-free "Hey Nuero": off / always / charging / screen (wake.ListeningMode). Off until the owner picks. */
+    /**
+     * Hands-free "Hey Nuero": off / always / charging / screen (wake.ListeningMode). "Always" by default: the
+     * owner wants the orb on "Hey Nuero" without opening the app, like the laptop (23 Nov). Phones that had the
+     * old default (off) are switched once; after that the owner's own choice in Settings stays.
+     */
     var listeningMode: String
-        get() = prefs.getString("listening_mode", "off") ?: "off"
-        set(value) = prefs.edit().putString("listening_mode", value).apply()
+        get() {
+            if (!prefs.getBoolean("hands_free_default_on", false)) {
+                prefs.edit().putString("listening_mode", "always").putBoolean("hands_free_default_on", true).commit()
+            }
+            return prefs.getString("listening_mode", "always") ?: "always"
+        }
+        set(value) = prefs.edit().putString("listening_mode", value).putBoolean("hands_free_default_on", true).apply()
 
     /** auto (answer in the language spoken) / english / tamil. */
     var language: String

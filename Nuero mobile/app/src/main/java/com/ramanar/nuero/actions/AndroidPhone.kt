@@ -72,6 +72,7 @@ class AndroidPhone(
         "scan_food" -> ToolResult(scanFood())
         "report_meal" -> ToolResult(reportMeal(args, owner))
         "food_plan" -> ToolResult(com.ramanar.nuero.health.MealAlarm.log(context).planText(Tools.args(args, "meal")))
+        "find_healthy_meals" -> ToolResult(findMeals(Tools.args(args, "search")))
         "food_summary" -> ToolResult(com.ramanar.nuero.health.MealAlarm.log(context)
             .summaryText(args.optInt("days", 7).coerceIn(1, 90)))
         else -> ToolResult("Sorry, I can't do that on the phone yet.")
@@ -87,8 +88,9 @@ class AndroidPhone(
         Nuero.mealReport.value = null  // a new scan: the last answer mustn't show on it
         Nuero.newScan(byVoice = true)
         Nuero.scanning.value = true
+        // Nuero's app closed: only the scanner opens, on its own (owner, 23 Nov).
         if (!Nuero.screenVisible && Settings.canDrawOverlays(context)) runCatching {
-            context.startActivity(Intent(context, com.ramanar.nuero.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(com.ramanar.nuero.health.ScanActivity.intent(context, byVoice = true))
         }
         NueroLog.info("Food scanner opened by voice")
         // Answer as soon as the first picture has reached Gemini (was a fixed 4 s); at most 3 s for a slow camera.
@@ -97,6 +99,18 @@ class AndroidPhone(
         Thread.sleep(150)
         return "The food scanner is open and pictures are arriving. If you can see food in the latest picture, " +
             "call report_meal now; otherwise ask the owner to show the plate."
+    }
+
+    /** Healthy meal ideas from the web (DuckDuckGo, no key), for Gemini to suggest from. */
+    private fun findMeals(search: String): String {
+        val words = search.ifBlank { "healthy South Indian meal" }
+        NueroLog.info("Searching the web for healthy meals")
+        val found = runCatching { com.ramanar.nuero.health.MealSearch.parse(get(com.ramanar.nuero.health.MealSearch.url(words))) }
+            .getOrElse {
+                NueroLog.info("Meal search failed: ${it.javaClass.simpleName}")
+                emptyList()
+            }
+        return com.ramanar.nuero.health.MealSearch.forGemini(found)
     }
 
     private fun reportMeal(args: JSONObject, owner: Boolean): String = when (val result = com.ramanar.nuero.health.MealReports.parse(args)) {
