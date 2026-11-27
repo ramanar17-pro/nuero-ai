@@ -1,0 +1,19 @@
+# Nuero's token server on Cloudflare Workers (free plan). Deploy steps: README.md in this folder.
+name = "nuero-token"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# Daily counters (per install, per network, everyone). Create with:
+#   npx wrangler kv namespace create LIMITS
+# then paste the id it prints here.
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "PASTE_THE_KV_ID_HERE"
+
+[vars]
+PER_INSTALL_DAILY = "40"   # conversations per phone per day
+PER_IP_DAILY = "80"        # per network address per day
+ALL_DAILY = "3000"         # everyone together per day
+
+# The Gemini key is a secret, never in this file:
+#   npx wrangler secret put GEMINI_API_KEY

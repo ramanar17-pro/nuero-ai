@@ -378,14 +378,10 @@ class MainActivity : ComponentActivity() {
             if (needKey) {
                 Spacer(Modifier.height(20.dp))
                 Text("Your Gemini key", color = Color.White, fontSize = 18.sp)
-                Text("Nuero talks through Google's Gemini. Getting a free key takes about 2 minutes:
-" +
-                    "1. Tap \"Get a key\" below and sign in with your Google account.
-" +
-                    "2. Tap \"Create API key\" and copy it.
-" +
-                    "3. Come back and paste it here.
-" +
+                Text("Nuero talks through Google's Gemini. Getting a free key takes about 2 minutes:\n" +
+                    "1. Tap \"Get a key\" below and sign in with your Google account.\n" +
+                    "2. Tap \"Create API key\" and copy it.\n" +
+                    "3. Come back and paste it here.\n" +
                     "The key is kept encrypted on this phone only.",
                     color = Color(0xFF9999BB), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                 TextButton(onClick = {
