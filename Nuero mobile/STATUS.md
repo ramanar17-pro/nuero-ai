@@ -11,5 +11,6 @@
 - ✅ New design, confirmed 22 Nov: Talk B1, Food scan B2, Result A3
 - ✅ Normal / Personal switch (top corner) and food result in 2-3 s
 - ⏳ Smaller orb, bubble buttons, 'Hey Nuero' orb without the app, scanner alone for meals, healthy diet + web meal ideas
+- ⏳ Google Play build (launch plan): Play-safe sending, user's own name, token server, targetSdk 36 + AAB, safe saves
 
 ✅ done and tested on the phone · ⏳ built, waiting for the owner's test · ⬜ not built yet
