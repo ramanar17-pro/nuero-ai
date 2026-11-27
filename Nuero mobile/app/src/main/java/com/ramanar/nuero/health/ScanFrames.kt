@@ -83,7 +83,7 @@ class ScanNudge {
     companion object {
         const val FIRST = 2
         const val AGAIN = 7
-        const val NOW = "Look at the latest scanner picture now. If you can see food, call report_meal straight " +
-            "away, before saying anything. If you can't see it clearly, say only 'Hold it a little closer, sir.'"
+        val NOW: String get() = "Look at the latest scanner picture now. If you can see food, call report_meal straight " +
+            "away, before saying anything. If you can't see it clearly, say only 'Hold it a little closer, ${com.ramanar.nuero.Address.inside}.'"
     }
 }

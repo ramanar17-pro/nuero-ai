@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -75,10 +78,13 @@ class MainActivity : ComponentActivity() {
     /** First-time setup in order: Gemini key, passkey, voice; then the drop. Health is opened only from its link. */
     private fun nextStage() = when {
         !settings.isSetUp -> "setup"
-        settings.passkeyHash == null -> "passkey"
-        !VoiceEngine.hasVoiceprint -> "voice"
+        needsLock() && settings.passkeyHash == null -> "passkey"
+        needsLock() && !VoiceEngine.hasVoiceprint -> "voice"
         else -> "talk"
     }
+
+    /** The owner's build always has the passkey and voice; on Play only Personal mode needs them. */
+    private fun needsLock() = !Edition.play || settings.personal
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +93,7 @@ class MainActivity : ComponentActivity() {
         settings = NueroSettings(this)
         runCatching { Reminders.schedule(this) }  // make sure the next reminder's alarm is armed
         runCatching { MealAlarm.schedule(this) }  // and the next meal's
-        if (settings.isSetUp && settings.passkeyHash != null) startHandsFree()
+        if (settings.isSetUp && (settings.passkeyHash != null || Edition.play)) startHandsFree()
         personalMode.value = settings.personal
         stage.value = nextStage()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
@@ -101,7 +107,10 @@ class MainActivity : ComponentActivity() {
                         stage.value = nextStage()
                     }
                     "voice" -> VoiceSetupScreen(onDone = { stage.value = nextStage() },
-                        onSkip = if (VoiceEngine.hasVoiceprint) ({ stage.value = nextStage() }) else null)
+                        onSkip = if (VoiceEngine.hasVoiceprint || Edition.play) ({
+                            if (!VoiceEngine.hasVoiceprint) setMode(false)  // Play: back to Normal without a voice
+                            stage.value = nextStage()
+                        }) else null)
                     "meals" -> MealSetupScreen(settings) { stage.value = "talk" }
                     "settings" -> SettingsScreen(settings,
                         onVoice = { stage.value = "voice" },
@@ -201,6 +210,7 @@ class MainActivity : ComponentActivity() {
     private fun changeMode(personal: Boolean) {
         if (personal || settings.passkeyHash == null) {
             setMode(personal)
+            if (personal) stage.value = nextStage()  // Play: set the passkey and record the voice first, if not done
             return
         }
         Thread({
@@ -279,14 +289,16 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SettingsChecklist(askPeople: () -> Unit) {
         checks.collectAsState().value  // re-read when the owner comes back
-        val rows = listOf(
+        val rows = listOfNotNull(
             Triple("Open apps from the background", Settings.canDrawOverlays(this)) {
                 openSetting(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true) },
-            Triple("Press Send, go home, lock screen", NueroAccess.isOn) {
+            // Play has no Accessibility service (launch plan #2): the user taps Send themselves.
+            if (Edition.play) null else Triple("Press Send, go home, lock screen", NueroAccess.isOn) {
                 openSetting(Settings.ACTION_ACCESSIBILITY_SETTINGS, false) },
             Triple("Change brightness", Settings.System.canWrite(this)) {
                 openSetting(Settings.ACTION_MANAGE_WRITE_SETTINGS, true) },
-            Triple("Call (choose SIM), send SMS and read contacts", AndroidPhone.PEOPLE_PERMISSIONS.all { has(it) }) { askPeople() },
+            Triple(if (Edition.play) "Read contacts (to call and message people)" else "Call (choose SIM), send SMS and read contacts",
+                AndroidPhone.PEOPLE_PERMISSIONS.all { has(it) }) { askPeople() },
         )
         if (rows.all { it.second }) return
         Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
@@ -336,38 +348,71 @@ class MainActivity : ComponentActivity() {
         var key by remember { mutableStateOf("") }
         var name by remember { mutableStateOf(settings.ownerName) }
         var city by remember { mutableStateOf(settings.homeCity) }
+        var address by remember { mutableStateOf(settings.addressAs) }
+        val needKey = !Edition.usesTokenServer
+        val ready = (!needKey || key.isNotBlank() || settings.apiKey.isNotBlank()) &&
+            (!Edition.play || (name.isNotBlank() && address.isNotBlank()))
         Column(
-            modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp),
+            modifier = Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
+            Spacer(Modifier.height(24.dp))
             Text("Set up Nuero", color = Color.White, fontSize = 26.sp)
-            Spacer(Modifier.height(8.dp))
-            Text("Your Gemini key is kept encrypted on this phone only.", color = Color(0xFF9999BB), fontSize = 14.sp)
             Spacer(Modifier.height(20.dp))
-            OutlinedTextField(
-                value = key, onValueChange = { key = it }, label = { Text("Gemini API key") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Your name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (Edition.play) {
+                // Launch plan #8: each user chooses how Nuero speaks to them.
+                Text("Nuero should call you", color = Color(0xFF9999BB), fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
+                for ((value, label) in listOf("sir" to "Sir", "madam" to "Madam", name.trim() to "By my name")) {
+                    val on = value.isNotBlank() && address == value
+                    Text((if (on) "● " else "○ ") + label + if (value.isBlank()) " (type your name first)" else "",
+                        color = if (on) Color.White else Color(0xFFC3C8D6), fontSize = 16.sp,
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = value.isNotBlank()) { address = value }
+                            .padding(vertical = 8.dp))
+                }
+            }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("Home city") },
+            OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("Home city (for the weather)") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (needKey) {
+                Spacer(Modifier.height(20.dp))
+                Text("Your Gemini key", color = Color.White, fontSize = 18.sp)
+                Text("Nuero talks through Google's Gemini. Getting a free key takes about 2 minutes:
+" +
+                    "1. Tap \"Get a key\" below and sign in with your Google account.
+" +
+                    "2. Tap \"Create API key\" and copy it.
+" +
+                    "3. Come back and paste it here.
+" +
+                    "The key is kept encrypted on this phone only.",
+                    color = Color(0xFF9999BB), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                TextButton(onClick = {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }
+                }) { Text("Get a key") }
+                OutlinedTextField(
+                    value = key, onValueChange = { key = it }, singleLine = true,
+                    label = { Text(if (settings.apiKey.isNotBlank()) "Gemini API key (saved; paste to change)" else "Gemini API key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.height(24.dp))
             Button(
                 onClick = {
-                    settings.apiKey = key
-                    settings.ownerName = name.ifBlank { "Ramanar" }
-                    settings.homeCity = city.ifBlank { "Trichy" }
+                    if (key.isNotBlank()) settings.apiKey = key
+                    settings.ownerName = name.trim().ifBlank { settings.ownerName }
+                    settings.homeCity = city.ifBlank { if (Edition.play) "" else "Trichy" }
+                    if (Edition.play) settings.addressAs = address
                     NueroLog.info("Setup saved")
                     onDone()
                 },
-                enabled = key.isNotBlank(),
+                enabled = ready,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save") }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

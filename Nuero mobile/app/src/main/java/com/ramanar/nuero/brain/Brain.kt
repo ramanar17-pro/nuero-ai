@@ -12,13 +12,14 @@ class Brain(json: String) {
     private fun line(key: String) = brain.getString(key)
 
     /** The instructions Gemini gets at the start of each conversation on the phone. */
-    fun phonePrompt(ownerName: String, now: LocalDateTime): String = listOf(
+    /** [addressRule]: the Play build's own "how to address the user" (Address.rule); null = brain.json's. */
+    fun phonePrompt(ownerName: String, now: LocalDateTime, addressRule: String? = null): String = listOf(
         line("identity").replace("{device}", "Android phone"),
         line("tools"),
         line("languages"),
         line("answer_out_loud"),
         line("turn_off"),
-        line("address").replace("{name}", ownerName),
+        addressRule ?: line("address").replace("{name}", ownerName),
         line("now").replace("{now}", whenText(now)),
     ).joinToString(" ")
 

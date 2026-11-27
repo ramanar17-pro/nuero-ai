@@ -177,7 +177,7 @@ private fun AnswerPanel(answer: MealReport?, listening: Boolean, tooDark: Boolea
 @Composable
 private fun PanelText(answer: MealReport?, listening: Boolean, tooDark: Boolean) {
     Text(
-        answer?.shortLine ?: if (tooDark) "It's too dark, sir. Tap the torch." else "Show me your food, sir",
+        answer?.shortLine ?: if (tooDark) "It's too dark, ${com.ramanar.nuero.Address.inside}. Tap the torch." else "Show me your food, ${com.ramanar.nuero.Address.inside}",
         color = if (answer == null && tooDark) Look.Warn else Color.White,
         fontSize = 21.sp,
         lineHeight = 28.sp,

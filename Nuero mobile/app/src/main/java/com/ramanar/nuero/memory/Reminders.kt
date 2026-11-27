@@ -76,12 +76,14 @@ object Reminders {
     fun announceNow(context: Context) =
         ContextCompat.startForegroundService(context, Intent(context, ReminderService::class.java))
 
-    /** One sentence in Nuero's own voice (Charon), asked from Gemini Live; null if offline. */
-    fun voice(apiKey: String, sentence: String, timeoutS: Long = 25): ByteArray? {
+    /** One sentence in Nuero's own voice (Charon), asked from Gemini Live; null if offline or refused. */
+    fun voice(settings: com.ramanar.nuero.settings.Settings, sentence: String, timeoutS: Long = 25): ByteArray? {
+        val address = (com.ramanar.nuero.live.LiveAccess.connect(settings) as? com.ramanar.nuero.live.LiveAccess.Result.Ready)?.url
+            ?: return null
         val audio = ByteArrayOutputStream()
         val done = CountDownLatch(1)
         val http = OkHttpClient.Builder().readTimeout(timeoutS, TimeUnit.SECONDS).build()
-        val socket = http.newWebSocket(Request.Builder().url(LiveProtocol.url(apiKey)).build(), object : WebSocketListener() {
+        val socket = http.newWebSocket(Request.Builder().url(address).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send(LiveProtocol.setup(SAY_EXACTLY, emptyList()))
             }
@@ -154,14 +156,14 @@ class ReminderService : Service() {
                 if (Settings.canDrawOverlays(this)) runCatching {
                     startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                val apiKey = com.ramanar.nuero.settings.Settings(this).apiKey
+                val settings = com.ramanar.nuero.settings.Settings(this)
                 val speaker = Speaker(onLevel = { Nuero.level.value = it })
                 try {
                     for (entry in due) {
                         val sentence = Memory.sentence(entry, LocalDateTime.now())
                         getSystemService(NotificationManager::class.java).notify(entry.id.hashCode(), notification("Nuero reminder", sentence))
                         Nuero.state.value = UiState.Speaking
-                        Reminders.voice(apiKey, sentence)?.let {
+                        Reminders.voice(settings, sentence)?.let {
                             speaker.play(it)
                             Thread.sleep(300)
                             speaker.waitDone(20_000)

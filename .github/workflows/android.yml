@@ -28,15 +28,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "8.13"  # Android Gradle plugin 8.11 (targetSdk 36)
 
       - name: Voice check library (sherpa-onnx, same models as the laptop)
         run: |
           mkdir -p app/libs
           curl -sSL -o app/libs/sherpa-onnx.aar             https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-static-link-onnxruntime-2.0.1.aar
 
-      - name: Tests
-        run: gradle testReleaseUnitTest --no-daemon
+      - name: Tests (both builds)
+        run: gradle testPersonalReleaseUnitTest testPlayReleaseUnitTest --no-daemon
+
+      - name: Token server tests
+        working-directory: "Nuero mobile/server"
+        run: node --test
 
       - name: Signing key from GitHub Secrets
         env:
@@ -45,22 +49,25 @@ jobs:
           if [ -z "$NUERO_KEYSTORE" ]; then echo "::error::Signing key secrets are missing (run tools/set_signing_secrets.py)"; exit 1; fi
           echo "$NUERO_KEYSTORE" | base64 -d > "$RUNNER_TEMP/nuero-release.p12"
 
-      - name: Build signed Nuero.apk
+      - name: Build signed Nuero.apk (owner's build) and the Google Play bundle
         env:
           NUERO_KEYSTORE_FILE: ${{ runner.temp }}/nuero-release.p12
           NUERO_KEYSTORE_PASS: ${{ secrets.NUERO_KEYSTORE_PASS }}
           NUERO_KEY_ALIAS: ${{ secrets.NUERO_KEY_ALIAS }}
           NUERO_KEY_PASS: ${{ secrets.NUERO_KEY_PASS }}
+          NUERO_TOKEN_URL: ${{ vars.NUERO_TOKEN_URL }}  # empty until the token server is deployed
         run: |
-          gradle assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Nuero.apk"
+          gradle assemblePersonalRelease bundlePlayRelease --no-daemon
+          cp app/build/outputs/apk/personal/release/app-personal-release.apk "$RUNNER_TEMP/Nuero.apk"
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "$RUNNER_TEMP/Nuero-play.aab"
           rm -f "$RUNNER_TEMP/nuero-release.p12"
 
       - name: Publish release
+        if: github.ref == 'refs/heads/master'  # test builds on other branches don't publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-v0.1.${{ github.run_number }}" "$RUNNER_TEMP/Nuero.apk" \
+          gh release create "android-v0.1.${{ github.run_number }}" "$RUNNER_TEMP/Nuero.apk" "$RUNNER_TEMP/Nuero-play.aab" \
             --title "Nuero Android 0.1.${{ github.run_number }}" \
-            --notes "Built from ${{ github.sha }}. Download Nuero.apk on the phone and install it." \
+            --notes "Built from ${{ github.sha }}. On the phone, download Nuero.apk and install it. Nuero-play.aab is the Google Play build, for Play Console only." \
             --target "${{ github.sha }}"

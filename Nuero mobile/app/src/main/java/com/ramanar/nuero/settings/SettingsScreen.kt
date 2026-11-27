@@ -56,6 +56,7 @@ fun SettingsScreen(
     var city by remember { mutableStateOf(settings.homeCity) }
     var language by remember { mutableStateOf(settings.language) }
     var mode by remember { mutableStateOf(settings.listeningMode) }
+    var address by remember { mutableStateOf(settings.addressAs) }
     var downloading by remember { mutableStateOf<Float?>(null) }
     var problem by remember { mutableStateOf("") }
 
@@ -91,6 +92,12 @@ fun SettingsScreen(
         OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("Home city") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
 
+        if (com.ramanar.nuero.Edition.play) {
+            Heading("Nuero calls you")
+            Choices(listOf("sir" to "Sir", "madam" to "Madam", name.trim() to "By my name").filter { it.first.isNotBlank() },
+                address) { address = it }
+        }
+
         Heading("Nuero answers in")
         Choices(listOf("auto" to "The language I speak", "english" to "Always English", "tamil" to "Always Tamil"), language) {
             language = it
@@ -112,8 +119,9 @@ fun SettingsScreen(
         Link("Re-record my voice", onVoice)
         Link("Change passkey (your voice is checked first)", onPasskey)
         Link("Nuero Health", onHealth)
-        Link("Share log", onShareLog)
-        Link("Check for updates (opens GitHub)") {
+        // Play: feedback with the log (it never has the key or passkey); updates come from Play itself.
+        Link(if (com.ramanar.nuero.Edition.play) "Send feedback" else "Share log", onShareLog)
+        if (!com.ramanar.nuero.Edition.play) Link("Check for updates (opens GitHub)") {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
         Text("Nuero $version", color = Grey, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -121,7 +129,8 @@ fun SettingsScreen(
         Spacer(Modifier.height(24.dp))
         Button(
             onClick = {
-                settings.ownerName = name.ifBlank { "Ramanar" }
+                settings.ownerName = name.trim().ifBlank { settings.ownerName }
+                if (com.ramanar.nuero.Edition.play && address.isNotBlank()) settings.addressAs = address
                 settings.homeCity = city.ifBlank { "Trichy" }
                 settings.language = language
                 settings.listeningMode = mode

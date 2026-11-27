@@ -63,11 +63,20 @@ class Passkey(
     private val load: () -> String?,
     private val save: (String) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
+    // Wrong tries and the lockout, kept on the phone so restarting Nuero doesn't reset them (launch plan #15).
+    private val loadTries: () -> Pair<Int, Long> = { 0 to 0L },
+    private val saveTries: (Int, Long) -> Unit = { _, _ -> },
 ) {
     enum class Result { OK, WRONG, LOCKED }
 
-    private var wrong = 0
-    private var lockedUntil = 0L
+    private var wrong: Int
+    private var lockedUntil: Long
+
+    init {
+        val (w, until) = loadTries()
+        wrong = w
+        lockedUntil = until
+    }
 
     val isSet get() = !load().isNullOrEmpty()
 
@@ -82,14 +91,17 @@ class Passkey(
         val salt = Base64.getDecoder().decode(stored[0])
         if (MessageDigest.isEqual(hash(typed.trim(), salt), Base64.getDecoder().decode(stored[1]))) {
             wrong = 0
+            saveTries(wrong, lockedUntil)
             return Result.OK
         }
         wrong++
         if (wrong >= MAX_WRONG) {
             wrong = 0
             lockedUntil = clock() + LOCK_MS
+            saveTries(wrong, lockedUntil)
             return Result.LOCKED
         }
+        saveTries(wrong, lockedUntil)
         return Result.WRONG
     }
 

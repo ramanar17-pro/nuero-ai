@@ -107,7 +107,7 @@ class MealService : Service() {
                 val speaker = Speaker(onLevel = { Nuero.level.value = it })
                 try {
                     Nuero.state.value = UiState.Speaking
-                    Reminders.voice(settings.apiKey, MealTimes.greeting(meal, plan))?.let {
+                    Reminders.voice(settings, MealTimes.greeting(meal, plan))?.let {
                         speaker.play(it)
                         Thread.sleep(300)
                         speaker.waitDone(20_000)

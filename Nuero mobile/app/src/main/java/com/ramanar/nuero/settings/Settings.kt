@@ -29,15 +29,41 @@ class Settings(context: Context) {
         get() = prefs.getString("gemini_key", "") ?: ""
         set(value) = prefs.edit().putString("gemini_key", value.trim()).apply()
 
+    // The owner's build defaults to his name; on Play each user types their own (launch plan #8).
     var ownerName: String
-        get() = prefs.getString("owner_name", "Ramanar") ?: "Ramanar"
+        get() = prefs.getString("owner_name", DEFAULT_NAME) ?: DEFAULT_NAME
         set(value) = prefs.edit().putString("owner_name", value.trim()).apply()
 
     var homeCity: String
         get() = prefs.getString("home_city", "Trichy") ?: "Trichy"
         set(value) = prefs.edit().putString("home_city", value.trim()).apply()
 
-    val isSetUp: Boolean get() = apiKey.isNotBlank()
+    /** Play with the token server: no key to type; otherwise the user's own Gemini key. And a name on Play. */
+    val isSetUp: Boolean get() = (com.ramanar.nuero.Edition.usesTokenServer || apiKey.isNotBlank()) &&
+        (!com.ramanar.nuero.Edition.play || (ownerName.isNotBlank() && addressAs.isNotBlank()))
+
+    /** "sir", "madam", or the user's name: how Nuero addresses them (com.ramanar.nuero.Address). */
+    var addressAs: String
+        get() = prefs.getString("address_as", if (com.ramanar.nuero.Edition.play) "" else "sir") ?: ""
+        set(value) {
+            prefs.edit().putString("address_as", value.trim()).apply()
+            com.ramanar.nuero.Address.word = value.trim().ifBlank { "sir" }
+        }
+
+    /** A random id for this install, so the token server can keep each phone's daily limit (nothing personal). */
+    val installId: String
+        get() = prefs.getString("install_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("install_id", it).commit()
+        }
+
+    /** Wrong passkey tries and the lockout, kept across restarts (launch plan #15). */
+    var passkeyWrong: Int
+        get() = prefs.getInt("passkey_wrong", 0)
+        set(value) = prefs.edit().putInt("passkey_wrong", value).commit().let { }
+
+    var passkeyLockedUntil: Long
+        get() = prefs.getLong("passkey_locked_until", 0L)
+        set(value) = prefs.edit().putLong("passkey_locked_until", value).commit().let { }
 
     /** The typed passkey's salted hash (voice.Passkey); the passkey itself is never stored. */
     var passkeyHash: String?
@@ -80,6 +106,8 @@ class Settings(context: Context) {
      */
     var listeningMode: String
         get() {
+            // On Play hands-free starts off (launch plan #9); the owner's build switched it on once.
+            if (com.ramanar.nuero.Edition.play) return prefs.getString("listening_mode", "off") ?: "off"
             if (!prefs.getBoolean("hands_free_default_on", false)) {
                 prefs.edit().putString("listening_mode", "always").putBoolean("hands_free_default_on", true).commit()
             }
@@ -102,8 +130,13 @@ class Settings(context: Context) {
 
     val personal: Boolean get() = voiceMode == PERSONAL
 
+    init {
+        com.ramanar.nuero.Address.word = addressAs.ifBlank { "sir" }
+    }
+
     companion object {
         private const val FILE = "nuero_settings"
+        private val DEFAULT_NAME = if (com.ramanar.nuero.Edition.play) "" else "Ramanar"
         const val NORMAL = "normal"
         const val PERSONAL = "personal"
     }

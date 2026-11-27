@@ -99,7 +99,7 @@ object Tools {
 
     private const val HEALTH_RULES = "Nuero Health: for 'see my food', 'scan my food' or 'is this healthy?' call scan_food. " +
         "While the scanner is open, pictures of the owner's food arrive about once a second. As soon as you can see " +
-        "the food clearly, call report_meal at once, before saying anything (don't wait to be asked, and don't say 'let me see'); if it isn't clear, say 'Hold it a little closer, sir.' " +
+        "the food clearly, call report_meal at once, before saying anything (don't wait to be asked, and don't say 'let me see'); if it isn't clear, say 'Hold it a little closer, {address}.' " +
         "If the picture is dark, suggest the torch button on the scanner. Be quick: for a big plate or several dishes, " +
         "report what you can see in the first clear picture; the owner can tap Scan again. " +
         "Name Indian and Tamil dishes properly: idli, dosa, pongal, sambar, rasam, kootu, poriyal, biryani, parotta. " +
@@ -114,13 +114,14 @@ object Tools {
         "flakes with jaggery and coconut, sprout salad, vegetable kosambari, fruit and nut bowls, banana-stem juice) " +
         "and normal cooked home food with little oil. Keep portions light (e.g. 2 chapati, not 3). Always suggest " +
         "home food; never suggest ordering food from outside. " +
-        "After report_meal, say ONE short sentence: the food, the percent and the one change to make (e.g. 'Sir, idli " +
+        "After report_meal, say ONE short sentence: the food, the percent and the one change to make (e.g. '{Address}, idli " +
         "and sambar, 78 percent; add some vegetables.'), then 'Tomorrow's plan is on your screen.' Read the menu aloud " +
         "only if asked. If the owner says it's wrong, ask what it really was and call report_meal again. For the saved " +
         "plan call food_plan; for 'how healthy did I eat' call food_summary. For new healthy meal ideas or recipes call " +
         "find_healthy_meals and suggest 2 or 3 dishes in order (raw, no-oil no-boil or normal home food). Keep every food answer to one or two short " +
         "sentences. " +
-        "Scores are guidance, not medical advice."
+        "Never say a meal is safe for an allergy or a medical condition: you can't see every ingredient, so say to " +
+        "check the ingredients. Scores are guidance, not medical advice."
 
     /** The Health rules plus what the owner told Nuero in "About you" (empty parts left out). */
     fun healthRules(foodType: String, allergies: String, goal: String, recent: String = ""): String {
@@ -132,7 +133,8 @@ object Tools {
             },
         )
         val rules = if (about.isEmpty()) HEALTH_RULES else HEALTH_RULES + " The owner: " + about.joinToString(" ")
-        return if (recent.isBlank()) rules else "$rules Meals: $recent"
+        val said = if (recent.isBlank()) rules else "$rules Meals: $recent"
+        return said.replace("{Address}", com.ramanar.nuero.Address.start).replace("{address}", com.ramanar.nuero.Address.inside)
     }
 
     fun args(json: JSONObject, name: String) = json.optString(name, "").trim()
@@ -149,5 +151,5 @@ object Tools {
 
     fun allowedWhenLocked(name: String) = name in LOCKED_OK
 
-    const val LOCKED = "The phone is locked, sir. Unlock it first, then ask me again."
+    val LOCKED: String get() = "The phone is locked, ${com.ramanar.nuero.Address.inside}. Unlock it first, then ask me again."
 }

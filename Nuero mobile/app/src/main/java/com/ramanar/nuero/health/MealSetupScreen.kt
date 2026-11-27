@@ -92,7 +92,9 @@ fun MealSetupScreen(settings: Settings, onDone: () -> Unit) {
         Choices(listOf("stay healthy", "lose weight", "gain weight", "control sugar"), goal) { goal = it }
 
         Spacer(Modifier.height(16.dp))
-        Text("Health scores are guidance, not medical advice.", color = Grey, fontSize = 13.sp)
+        Text("Health scores and meal plans are guidance, not medical advice. Nuero can't see every ingredient, so it " +
+            "never says a meal is safe for an allergy: always check the ingredients yourself. For a medical condition, " +
+            "ask your doctor.", color = Grey, fontSize = 13.sp)
         Spacer(Modifier.height(6.dp))
         Text("Realme phones can delay alarms: set Nuero's battery to \"No restrictions\".  (tap)",
             color = Grey, fontSize = 13.sp,

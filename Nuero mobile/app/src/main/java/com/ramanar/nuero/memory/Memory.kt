@@ -89,7 +89,10 @@ class Memory(folder: File, private val clock: () -> LocalDateTime = LocalDateTim
 
     private fun load() {
         if (!dataFile.exists()) return
-        val data = JSONObject(dataFile.readText())
+        val data = runCatching { JSONObject(dataFile.readText()) }.getOrNull() ?: run {
+            com.ramanar.nuero.SafeFile.keepDamaged(dataFile)  // kept aside instead of crashing or being overwritten
+            return
+        }
         clearedAt = LocalDateTime.parse(data.optString("cleared_at", clearedAt.toString()))
         val list = data.optJSONArray("entries") ?: JSONArray()
         for (i in 0 until list.length()) {
@@ -105,8 +108,8 @@ class Memory(folder: File, private val clock: () -> LocalDateTime = LocalDateTim
             list.put(JSONObject().put("id", e.id).put("kind", e.kind).put("text", e.text).put("created", e.created.toString())
                 .put("due", e.due?.toString() ?: "").put("done", e.done))
         }
-        dataFile.writeText(JSONObject().put("cleared_at", clearedAt.toString()).put("entries", list).toString(2))
-        textFile.writeText(asText())
+        com.ramanar.nuero.SafeFile.write(dataFile, JSONObject().put("cleared_at", clearedAt.toString()).put("entries", list).toString(2))
+        com.ramanar.nuero.SafeFile.write(textFile, asText())
     }
 
     private fun asText(): String {
@@ -128,8 +131,8 @@ class Memory(folder: File, private val clock: () -> LocalDateTime = LocalDateTim
         fun sentence(entry: Entry, now: LocalDateTime): String {
             val at = entry.due!!
             val clock = Brain.whenText(at).substringAfter(", ")
-            return if (Duration.between(at, now).toMinutes() > LATE_AFTER_MINUTES) "Sir, you missed a reminder at $clock: ${entry.text}."
-            else "Sir, it's $clock. Reminder: ${entry.text}."
+            return if (Duration.between(at, now).toMinutes() > LATE_AFTER_MINUTES) "${com.ramanar.nuero.Address.start}, you missed a reminder at $clock: ${entry.text}."
+            else "${com.ramanar.nuero.Address.start}, it's $clock. Reminder: ${entry.text}."
         }
     }
 }

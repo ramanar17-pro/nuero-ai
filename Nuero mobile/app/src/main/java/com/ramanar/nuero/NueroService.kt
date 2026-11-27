@@ -219,8 +219,17 @@ class NueroService : Service() {
         duck(true)
         bluetooth = bluetoothOn()
         val extra = Tools.languageRule(settings.language)
+        val live = when (val access = com.ramanar.nuero.live.LiveAccess.connect(settings)) {
+            is com.ramanar.nuero.live.LiveAccess.Result.Ready -> access.url
+            is com.ramanar.nuero.live.LiveAccess.Result.Refused -> {
+                // Play: the token server refused (daily limit) or can't be reached. onState tidies up.
+                NueroLog.info("Conversation not started: token refused")
+                onState(UiState.Problem(access.say))
+                return
+            }
+        }
         session = Session(
-            apiKey = settings.apiKey,
+            liveUrl = live,
             ownerName = settings.ownerName,
             brain = brain,
             phone = { http ->
@@ -388,13 +397,18 @@ class NueroService : Service() {
         private const val STOP = "com.ramanar.nuero.STOP"
         private const val TALK = "com.ramanar.nuero.TALK"
         private const val LISTEN = "com.ramanar.nuero.LISTEN"
-        const val OFFLINE = "I'm offline, sir. Check the internet; I'll start again when it's back."
+        val OFFLINE: String get() = "I'm offline, ${Address.inside}. Check the internet; I'll start again when it's back."
         private var shared: Passkey? = null
 
         /** One for the whole app, so 3 wrong tries lock it even across conversations. */
         @Synchronized
         fun passkey(settings: Settings): Passkey =
-            shared ?: Passkey({ settings.passkeyHash }, { settings.passkeyHash = it }).also { shared = it }
+            shared ?: Passkey({ settings.passkeyHash }, { settings.passkeyHash = it },
+                loadTries = { settings.passkeyWrong to settings.passkeyLockedUntil },
+                saveTries = { wrong, until ->
+                    settings.passkeyWrong = wrong
+                    settings.passkeyLockedUntil = until
+                }).also { shared = it }
 
         /** Tap the drop: a conversation now. */
         fun start(context: Context) =

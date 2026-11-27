@@ -9,16 +9,35 @@ val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
 android {
     namespace = "com.ramanar.nuero"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ramanar.nuero"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36  // Google Play's current requirement (launch plan #4)
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
         // Real phones only (the voice models' native code is large): 32-bit and 64-bit ARM.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+    }
+
+    // Two builds from the same code (launch plan, 27 Nov):
+    // - personal: the owner's own Nuero, unchanged (auto-send, SMS, SIM choice, his name and voice clips).
+    // - play: the Google Play build - no Accessibility auto-send, no SEND_SMS, the user's own name, hands-free
+    //   off by default, and Gemini through Nuero's token server (NUERO_TOKEN_URL) instead of a key in the app.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("personal") {
+            dimension = "edition"
+            buildConfigField("boolean", "PLAY", "false")
+            buildConfigField("String", "TOKEN_URL", "\"\"")
+        }
+        create("play") {
+            dimension = "edition"
+            applicationId = "com.ramanar.nuero.play"  // permanent once uploaded to Play: check before the first upload
+            buildConfigField("boolean", "PLAY", "true")
+            buildConfigField("String", "TOKEN_URL", "\"${System.getenv("NUERO_TOKEN_URL") ?: ""}\"")
+        }
     }
 
     // The signing key comes from GitHub Secrets (see tools/set_signing_secrets.py); never from the repo.
@@ -51,7 +70,10 @@ android {
         // sherpa-onnx's Android package is built with a newer Kotlin; its API is plain and works here.
         freeCompilerArgs += "-Xskip-metadata-version-check"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     // Vosk and the voice check both bring Android's C++ library; one copy is enough.
     packaging { jniLibs { pickFirsts += "**/libc++_shared.so" } }

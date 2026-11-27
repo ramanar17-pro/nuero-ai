@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The owner's own build: what Google Play wouldn't allow (launch plan #2 and #3) stays here. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Calls straight away on the chosen SIM, and SMS sent by Nuero itself -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <application>
+        <!-- Presses Send in WhatsApp and Gmail, goes home and locks the screen -->
+        <service
+            android:name=".access.NueroAccess"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility" />
+        </service>
+    </application>
+</manifest>

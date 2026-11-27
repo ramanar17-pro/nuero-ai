@@ -97,7 +97,7 @@ class MealLog(folder: File, private val clock: () -> LocalDateTime = LocalDateTi
         val s = summary(days)
         val period = if (days == 7) "this week" else "in the last $days days"
         if (s.average == null) return "No meals scanned $period yet."
-        val parts = mutableListOf("Sir, $period you averaged ${s.average} percent over ${s.scanned} meals.")
+        val parts = mutableListOf("${com.ramanar.nuero.Address.start}, $period you averaged ${s.average} percent over ${s.scanned} meals.")
         if (s.scanned > 1) parts += "Best: ${describe(s.best!!)}; lowest: ${describe(s.worst!!)}."
         if (s.notScanned > 0) parts += "${s.notScanned} not scanned."
         return parts.joinToString(" ")
@@ -123,7 +123,10 @@ class MealLog(folder: File, private val clock: () -> LocalDateTime = LocalDateTi
 
     private fun load() {
         if (!file.exists()) return
-        val data = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
+        val data = runCatching { JSONObject(file.readText()) }.getOrNull() ?: run {
+            com.ramanar.nuero.SafeFile.keepDamaged(file)  // kept aside, never overwritten with an empty log
+            return
+        }
         val list = data.optJSONArray("meals") ?: JSONArray()
         for (i in 0 until list.length()) {
             val e = list.getJSONObject(i)
@@ -165,7 +168,7 @@ class MealLog(folder: File, private val clock: () -> LocalDateTime = LocalDateTi
         }
         val saved = JSONObject()
         for ((day, items) in plans) saved.put(day.toString(), JSONArray(items.map { JSONArray().put(it.first).put(it.second) }))
-        file.writeText(JSONObject().put("meals", meals).put("plans", saved).toString(2))
+        com.ramanar.nuero.SafeFile.write(file, JSONObject().put("meals", meals).put("plans", saved).toString(2))
     }
 
     companion object {

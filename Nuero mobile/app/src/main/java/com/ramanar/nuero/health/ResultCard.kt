@@ -91,7 +91,7 @@ fun ResultCard(report: MealReport, wrong: Boolean, onDone: () -> Unit, onAgain: 
             }
         }
         Text(
-            if (wrong) "Tell Nuero what it really was, sir." else "Health scores are guidance, not medical advice.",
+            if (wrong) "Tell Nuero what it really was, ${com.ramanar.nuero.Address.inside}." else "Health scores are guidance, not medical advice.",
             color = if (wrong) Look.Glow else Look.BlueGrey,
             fontSize = if (wrong) 15.sp else 12.sp,
             textAlign = TextAlign.Center,

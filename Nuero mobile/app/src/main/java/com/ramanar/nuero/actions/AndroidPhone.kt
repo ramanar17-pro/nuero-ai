@@ -185,6 +185,7 @@ class AndroidPhone(
     }
 
     private fun accessibilityNeeded(what: String): String {
+        if (com.ramanar.nuero.Edition.play) return "Sorry, I can't $what in this version of Nuero."
         open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         return "To $what I need Nuero switched on in Accessibility settings. I've opened them: tap Nuero and turn it on."
     }
@@ -353,6 +354,10 @@ class AndroidPhone(
         val (person, problem) = findPerson(spoken, "phone")
         if (person == null) return ToolResult(problem!!)
         val number = person.values.first()
+        if (com.ramanar.nuero.Edition.play) {  // the dialler opens and the user taps Call, so no SIM question
+            return ToolResult("Ready to call ${person.name} on ${Matching.spokenNumber(number)}. Ask 'Shall I call?' and wait.",
+                Draft("call", person.name, number, sim = -1))
+        }
         val sims = sims()
         val hasDefault = context.getSystemService(TelecomManager::class.java).getDefaultOutgoingPhoneAccount("tel") != null
         // Two SIMs and no default: the phone would show "SIM 1 or SIM 2?" itself, so Nuero asks first (owner's request).
@@ -372,7 +377,7 @@ class AndroidPhone(
     private fun prepareMessage(app: String, spoken: String, message: String): ToolResult {
         if (message.isEmpty()) return ToolResult("What should the message say?")
         val sms = app.contains("sms") || app.contains("text")
-        if (missing(Manifest.permission.READ_CONTACTS) || (sms && missing(Manifest.permission.SEND_SMS))) {
+        if (missing(Manifest.permission.READ_CONTACTS) || (sms && !com.ramanar.nuero.Edition.play && missing(Manifest.permission.SEND_SMS))) {
             return ToolResult(askFor(if (sms) "read your contacts and send SMS" else "read your contacts"))
         }
         val (person, problem) = findPerson(spoken, "phone")
@@ -414,6 +419,10 @@ class AndroidPhone(
     /** Through Android's call service, on the chosen SIM: no SIM chooser, and it works from the background. */
     @SuppressLint("MissingPermission")
     private fun call(draft: Draft): String {
+        if (com.ramanar.nuero.Edition.play) {  // Play: the dialler with the number in; the user taps Call
+            return launch(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", draft.to, null)))
+                ?: "I opened the dialler with ${draft.who}'s number. Tap Call, ${com.ramanar.nuero.Address.inside}."
+        }
         if (missing(*PEOPLE_PERMISSIONS)) return askFor("make calls")
         val extras = Bundle()
         if (draft.sim >= 0) {
@@ -425,6 +434,10 @@ class AndroidPhone(
     }
 
     private fun sms(draft: Draft): String {
+        if (com.ramanar.nuero.Edition.play) {  // Play: no SEND_SMS; the messages app with the text in, the user taps Send
+            val open = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${draft.to}")).putExtra("sms_body", draft.body)
+            return launch(open) ?: "I opened your messages with the text ready. Tap Send, ${com.ramanar.nuero.Address.inside}."
+        }
         if (!has(Manifest.permission.SEND_SMS)) return askFor("send SMS")
         @Suppress("DEPRECATION")  // Android 11 has no SmsManager system service yet
         val sms = (if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else SmsManager.getDefault())
@@ -437,8 +450,8 @@ class AndroidPhone(
         val link = Uri.parse("https://api.whatsapp.com/send?phone=${draft.to}&text=${URLEncoder.encode(draft.body, "UTF-8").replace("+", "%20")}")
         val app = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { installed(it) } ?: return "WhatsApp isn't installed."
         val chat = Intent(Intent.ACTION_VIEW, link).setPackage(app)
-        if (!NueroAccess.isOn) return launch(chat) ?: ("I opened WhatsApp with the message ready. Tap Send, sir. " +
-            "To let me press Send myself, turn on Nuero in Accessibility settings.")
+        if (!NueroAccess.isOn) return launch(chat) ?: ("I opened WhatsApp with the message ready. Tap Send, ${com.ramanar.nuero.Address.inside}." +
+            if (com.ramanar.nuero.Edition.play) "" else " To let me press Send myself, turn on Nuero in Accessibility settings.")
         var problem: String? = null
         val sent = NueroAccess.openAndPressSend(app, listOf("$app:id/send")) { problem = launch(chat) }
         problem?.let { return it }
@@ -451,7 +464,7 @@ class AndroidPhone(
         val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${draft.to}?subject=${enc(draft.subject)}&body=${enc(draft.body)}"))
         val gmail = "com.google.android.gm"
         if (installed(gmail)) mail.setPackage(gmail)
-        if (!installed(gmail) || !NueroAccess.isOn) return launch(mail) ?: "I opened the email with everything filled in. Tap Send, sir."
+        if (!installed(gmail) || !NueroAccess.isOn) return launch(mail) ?: "I opened the email with everything filled in. Tap Send, ${com.ramanar.nuero.Address.inside}."
         var problem: String? = null
         val sent = NueroAccess.openAndPressSend(gmail, listOf("$gmail:id/send")) { problem = launch(mail) }
         problem?.let { return it }
@@ -460,7 +473,9 @@ class AndroidPhone(
     }
 
     companion object {
-        val PEOPLE_PERMISSIONS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
+        /** Play only reads contacts: calls and SMS open the user's own apps (launch plan #3). */
+        val PEOPLE_PERMISSIONS = if (com.ramanar.nuero.Edition.play) arrayOf(Manifest.permission.READ_CONTACTS)
+        else arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
             Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
     }
 

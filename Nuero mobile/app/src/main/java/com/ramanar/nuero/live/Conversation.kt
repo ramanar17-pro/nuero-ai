@@ -64,6 +64,8 @@ class Conversation(
     private val idleMs: Long = 60_000,
     private val runTool: ToolRunner = { _, _, _, reply -> reply(ToolResult("Sorry, I can't do that on the phone yet.")) },
     private val guard: VoiceGuard? = null,
+    // false (Play, launch plan #14): while Nuero talks, nothing is streamed instead of silence, which costs less.
+    private val sendSilence: Boolean = true,
 ) {
     private var verified = guard == null  // has a voice been accepted in this conversation?
     /** The last accepted request was the owner's own voice (not a guest with the passkey): his meals are logged. */
@@ -94,7 +96,7 @@ class Conversation(
         if (ended) return
         val busy = answering || holding || player.isBusy()
         if (busy) {
-            send(LiveProtocol.audio(ByteArray(pcm.size)))  // Gemini hears silence while Nuero talks
+            if (sendSilence) send(LiveProtocol.audio(ByteArray(pcm.size)))  // Gemini hears silence while Nuero talks
             lastActivity = clock()
         } else {
             val chunkMs = pcm.size * 1000L / 32_000

@@ -71,7 +71,7 @@ object MealTimes {
 
     /** What Nuero says when the meal alarm fires, with today's plan for that meal if there is one. */
     fun greeting(meal: Meal, plan: String? = null): String =
-        "Sir, it's ${meal.name} time. What are you eating?" +
+        "${com.ramanar.nuero.Address.start}, it's ${meal.name} time. What are you eating?" +
             (plan?.let { " The plan for ${meal.name} was $it." } ?: "") + " Show me your food."
 
     /** The notification's text. */

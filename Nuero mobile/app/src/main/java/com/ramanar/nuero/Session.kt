@@ -39,7 +39,7 @@ sealed class UiState {
  * one thread ([work]), so the mic, the network and the timer never step on each other.
  */
 class Session(
-    private val apiKey: String,
+    private val liveUrl: String,  // LiveAccess: the key's address, or a token's
     private val ownerName: String,
     private val brain: Brain,
     private val phone: (OkHttpClient) -> AndroidPhone,
@@ -95,8 +95,11 @@ class Session(
                 }
             },
             guard = lock?.let { Guard(it, passkey!!) },
+            // Play: shorter quiet time and no streamed silence, so each conversation costs less (launch plan #14).
+            idleMs = if (Edition.play) 30_000 else 60_000,
+            sendSilence = !Edition.play,
         )
-        val request = Request.Builder().url(LiveProtocol.url(apiKey)).build()
+        val request = Request.Builder().url(liveUrl).build()
         socket = http.newWebSocket(request, Listener())
         work.scheduleWithFixedDelay({ talk?.tick() }, 1, 1, TimeUnit.SECONDS)
         NueroLog.info("Conversation started")
@@ -165,7 +168,7 @@ class Session(
 
     private inner class Listener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            val prompt = brain.phonePrompt(ownerName, LocalDateTime.now()) + " " + Tools.PHONE_RULES +
+            val prompt = brain.phonePrompt(ownerName, LocalDateTime.now(), if (Edition.play) Address.rule(ownerName) else null) + " " + Tools.PHONE_RULES +
                 (healthRules?.let { " $it" } ?: "") + (if (extraRules.isBlank()) "" else " $extraRules")
             webSocket.send(LiveProtocol.setup(prompt, Tools.phone + if (healthRules != null) Tools.health else emptyList()))
         }
